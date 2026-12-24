@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://victoruliann.github.io/ppfr-suinos/sitemap.xml
+Sitemap: https://ppfr-racoes.github.io/sitemap.xml

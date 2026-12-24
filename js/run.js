@@ -1,7 +1,7 @@
 // One formulation from the app's state, and the "what if" re-solves behind the Costs tab. Shared by the app and the tests.
 // Every figure here comes from solving again with the workbook's own formulas; nothing is estimated from the LP alone.
-import { PPFR } from '../engine/ppfr.js?v=20261224b';
-import { CALCS, isDaily } from './sets.js?v=20261224b';
+import { PPFR } from '../engine/ppfr.js?v=20261224c';
+import { CALCS, isDaily } from './sets.js?v=20261224c';
 
 const MIN_STEP = 0.01; // requirement change tried: 1%
 

@@ -7,4 +7,4 @@
 - Ingredient and requirement data are read from the author's public Google Sheet.
 - Prices and formulas stay in the user's browser.
 
-App: https://victoruliann.github.io/ppfr-suinos/
+App: https://ppfr-racoes.github.io/
