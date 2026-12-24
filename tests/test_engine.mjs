@@ -2,6 +2,7 @@
 // 1. every formula vs the value Excel saved; 2. 24 Excel scenarios (inputs changed, Excel recalculated);
 // 3. the saved Solver case; 4. energy paste; 5. every requirement set solves, judged by the workbook's own formulas;
 // 6. an infeasible case is diagnosed; 7. the Costs tab's figures hold when formulating again.
+// Broilers (engine/frango.json): 8. every formula; 9. the saved Solver case; 10. all 57 sets; 11. the Costs tab.
 import { readFileSync } from 'fs';
 import { gunzipSync } from 'zlib';
 import loadHighs from '../vendor/highs.mjs';
@@ -9,6 +10,8 @@ import { Book, isErr, colNum, colStr } from '../engine/xl.js';
 import { PPFR } from '../engine/ppfr.js';
 import { run, stricter, enteringPrice, guessPrice, costOf } from '../js/run.js';
 import { CALCS } from '../js/sets.js';
+import { Frango } from '../engine/frango.js';
+import { SPECIES } from '../js/species.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url));
 const fresh = () => JSON.parse(read('../engine/book.json'));
@@ -103,5 +106,55 @@ const highs = await loadHighs();
     });
   }
   report('costs tab re-solves', bad.length === 0, `${rows} stricter requirements, ${prices} entering prices, ${nevers} never enter; ${bad.length} wrong ${bad.slice(0, 3).join('; ')}`);
+}
+
+// ---------- broilers ----------
+const fjson = JSON.parse(read('../engine/frango.json')), FR = SPECIES.frango;
+{ // 8
+  const book = new Book(fjson); let n = 0, bad = 0;
+  for (const [s, cells] of Object.entries(fjson.sheets)) for (const [a, [f, cached]] of Object.entries(cells)) {
+    if (typeof f !== 'string' || !f.startsWith('=') || f.length < 2 || /NOW\(\)/.test(f)) continue;
+    n++; if (!same(book.get(s, a), cached)) bad++;
+  }
+  report('broilers: formulas', bad === 0, `${n} formulas, ${bad} mismatches`);
+}
+const fb = new Frango(fjson, null).book, fget = (s, a) => fb.get(s, a), fings = [];
+for (let r = 5; r <= 34; r++) { const index = fget('Ingredientes', 'B' + r); if (index > 1) fings.push({ index, cost: fget('Ingredientes', 'C' + r), min: fget('Ingredientes', 'D' + r) ?? 0, max: fget('Ingredientes', 'E' + r) ?? 100 }); }
+const fcalc = Object.fromEntries(Object.entries(FR.CALCS).map(([col, c]) => [col, Object.fromEntries(c.fields.map((f) => [f.id, fget(c.sheet, f.cell)]))]));
+const fbase = { species: 'frango', set: FR.DEFAULT_SET, calc: fcalc, ingredients: fings, ...FR.defaults(fget), batch: 1000 };
+{ // 9: the app's defaults, formulated, against the amounts and cost Excel's Solver saved in the workbook
+  const r = run(fjson, highs, fbase), xl = Array.from({ length: 30 }, (_, i) => fjson.sheets.Formular['E' + (8 + i)][1]);
+  const d = Math.max(...r.s.E.map((e, i) => Math.abs(e - xl[i]))), c = costOf(r, fbase), want = fjson.sheets.Formular.K1[1];
+  report('broilers: saved Solver case', r.s.status === 'Optimal' && Math.abs(c - want) <= 1e-6 * want && d < 1e-5 && !r.s.check.length,
+    `cost ${c.toFixed(8)} vs Excel ${want.toFixed(8)}, max amount diff ${d.toExponential(1)} %, phytase ${r.s.ftu.toFixed(2)} FTU/kg, violations ${r.s.check.length}`);
+}
+{ // 10
+  let ok = 0; const bad = [];
+  for (const g of FR.GROUPS) for (const set of g.cols) {
+    const s = run(fjson, highs, { ...fbase, set }).s;
+    if (s.status === 'Optimal' && !s.check.length) ok++; else bad.push(`${set} ${s.status} ${s.check?.length ?? ''}`);
+  }
+  report('broilers: all sets with the saved ingredients', !bad.length, `${ok} optimal with no violations${bad.length ? '; ' + bad.join(', ') : ''}`);
+}
+{ // 11: as 7, on the saved set
+  const st = fbase, r = run(fjson, highs, st), c0 = costOf(r, st), g = (c, fr) => Number(r.p.book.get('Formular', c + fr)) || 0;
+  const near = (a, c) => Math.abs(a - c) <= 1e-6 * Math.max(1, Math.abs(c));
+  let rows = 0, prices = 0, nevers = 0; const bad = [];
+  for (const [lc, fr, , rc] of r.p.pairs()) {
+    const side = lc === 'I' && rc === 'J' ? 'min' : lc === 'J' && rc === 'K' ? 'max' : null;
+    if (!side || !near(g('J', fr), g(side === 'min' ? 'I' : 'K', fr)) || !g(side === 'min' ? 'I' : 'K', fr)) continue;
+    const v = stricter(fjson, highs, st, fr, side); rows++;
+    if (v != null && v < c0 - 1e-7 * c0) bad.push(`row ${fr} ${side}: ${v} < ${c0}`);
+  }
+  const enters = (i, cost) => { const s = run(fjson, highs, { ...st, ingredients: fings.map((x, k) => (k === i ? { ...x, cost } : x)) }).s; return s.E[i] > 1e-6 * 100; };
+  r.s.E.forEach((e, i) => {
+    if (i >= fings.length || e > 1e-9 || r.s.model.lo[i] > 0) return;
+    const gen = enteringPrice(fjson, highs, st, i, guessPrice(r.s, i, st)); let x; while (!(x = gen.next()).done);
+    if (x.value == null) { nevers++; if (enters(i, 0)) bad.push(`${fings[i].index}: enters at 0`); return; }
+    prices++;
+    const tol = Math.max(0.005, 0.005 * x.value);
+    if (!enters(i, Math.max(0, x.value - tol)) || enters(i, x.value + tol)) bad.push(`${fings[i].index}: ${x.value}`);
+  });
+  report('broilers: costs tab re-solves', bad.length === 0, `${rows} stricter requirements, ${prices} entering prices, ${nevers} never enter; ${bad.length} wrong ${bad.slice(0, 3).join('; ')}`);
 }
 process.exitCode = failed ? 1 : 0;

@@ -46,6 +46,31 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
 .langs button:not([aria-pressed="true"]):hover { background: rgba(0,0,0,.08); }
 .about { font-weight: 600; font-size: 14px; }
 
+/* species switch: the two workbooks, one site */
+.species { display: flex; gap: 4px; padding: 3px; border-radius: calc(var(--r) + 3px); background: rgba(22,23,26,.1); flex: none; }
+.species a { padding: 6px 11px; border-radius: var(--r); font: 700 13.5px/1 var(--font); text-decoration: none; color: #3A3418; white-space: nowrap;
+  transition: background-color .15s var(--ease), color .15s var(--ease); }
+.species a:hover { background: rgba(22,23,26,.08); color: var(--ink); }
+.species a[aria-current="page"] { background: var(--ink); color: var(--yellow); }
+.work[hidden], .pick[hidden], .species[hidden] { display: none; }
+
+/* ---------- first screen: choose the animal ---------- */
+.pick { max-width: 1120px; margin: 0 auto; padding: clamp(36px, 7vw, 88px) clamp(16px, 3vw, 32px) clamp(28px, 5vw, 56px); }
+.pick-title { margin: 0; font: 880 clamp(34px, 5vw, 62px)/.98 var(--font); font-stretch: 66%; text-transform: uppercase; letter-spacing: .005em; max-width: 16ch; text-wrap: balance; }
+.pick-lead { margin: 14px 0 0; max-width: 58ch; font-size: clamp(15px, 1.3vw, 17px); color: var(--ink-2); text-wrap: pretty; }
+.pick-list { list-style: none; margin: clamp(30px, 4.5vw, 52px) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: clamp(20px, 3vw, 40px); }
+.pick-card { --c: var(--yellow); --i: var(--ink); position: relative; display: block; aspect-ratio: 360 / 240; color: var(--i); text-decoration: none;
+  filter: drop-shadow(0 7px 12px rgba(22,23,26,.18)) drop-shadow(0 1px 1px rgba(22,23,26,.25)); transform-origin: 50% 8%;
+  transition: transform .45s var(--ease), filter .45s var(--ease); }
+.pick-card:hover { transform: rotate(-2.2deg) translateY(-2px); filter: drop-shadow(0 14px 18px rgba(22,23,26,.2)) drop-shadow(0 1px 1px rgba(22,23,26,.25)); }
+.pick-card:active { transform: rotate(-1deg) scale(.985); transition-duration: .12s; }
+.pick-card:focus-visible { outline: none; } .pick-card:focus-visible .tag-shape path:first-child { stroke: var(--ink); stroke-width: 5; }
+.pick-ink { position: absolute; inset: 27% 10% 10%; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+.pick-name { font: 880 clamp(38px, 4.6vw, 60px)/.92 var(--font); font-stretch: 64%; text-transform: uppercase; letter-spacing: -.005em; }
+.pick-note { font: 600 14px/1.35 var(--font); max-width: 34ch; opacity: .88; }
+.pick-go { align-self: flex-start; display: inline-flex; gap: 8px; padding: 8px 14px; border-radius: 999px; background: var(--ink); color: var(--c); font: 800 14px/1 var(--font); letter-spacing: .03em; text-transform: uppercase; }
+.pick-go span { transition: transform .3s var(--ease); } .pick-card:hover .pick-go span { transform: translateX(3px); }
+
 /* ---------- work areas ---------- */
 .work { display: grid; grid-template-columns: minmax(440px, 600px) minmax(0, 1fr); gap: clamp(16px, 2vw, 28px); align-items: start;
   max-width: 1720px; margin: 0 auto; padding: clamp(16px, 2vw, 28px); }
@@ -292,7 +317,7 @@ table.data { font-size: 14px; }
   .ing input { width: 6.6ch; padding: 6px 6px; }
   .ing tbody th { font-size: 13.5px; }
   .data th, .data td { padding: 6px 6px; }
-  .nutrients .per, .nutrients thead th:last-child { display: none; }
+  .nutrients .per { display: none; }
   .tabs { overflow-x: auto; gap: 0; }
   .tabs [role="tab"] { padding: 10px 9px 9px; font-size: 13.5px; }
   .cplot { --name: 42%; --val: 27%; }

@@ -1,19 +1,23 @@
-import loadHighs from '../vendor/highs.mjs?v=20261224c';
-import { PPFR } from '../engine/ppfr.js?v=20261224c';
-import { readSheet, mapToWorkbook, applyToBook } from './sheet.js?v=20261224c';
-import { T, LANGS, LOCALE, fill } from './i18n.js?v=20261224c';
-import { GROUPS, CALCS, DEFAULT_SET, groupOf, familyOf, isDaily, setLabel } from './sets.js?v=20261224c';
-import { run, stricter, enteringPrice, guessPrice, costOf } from './run.js?v=20261224c';
+import loadHighs from '../vendor/highs.mjs?v=20261224d';
+import { readSheet, mapToWorkbook, applyToBook } from './sheet.js?v=20261224d';
+import { tr, LANGS, LOCALE, fill } from './i18n.js?v=20261224d';
+import { SPECIES, okNum, okCalc } from './species.js?v=20261224d';
+import { run, stricter, enteringPrice, guessPrice, costOf } from './run.js?v=20261224d';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const STORE = 'ppfr-suinos-v1', SAVED = 'ppfr-suinos-saved';
-const LIB = Array.from({ length: 300 }, (_, i) => i + 2); // dropdown index 2..301 = library rows 49..348
-const MINERALS = ['cu', 'fe', 'mn', 'se', 'zn']; // Nutrientes DG69..DG73
+const MINERALS = ['cu', 'fe', 'mn', 'se', 'zn']; // the species' mineral source cells, in this order (see species.js)
+const LANG = 'ppfr-lang';
 
-let json, highs, book, state, last = null, stale = true;
-const t = () => T[state.lang];
-const loc = () => LOCALE[state.lang];
+// SP: the species on this page (?a=suinos or ?a=frango; none: the choice screen). Its groups, cells and names: species.js.
+let SP = null, LIB = [], GROUPS, CALCS, groupOf, familyOf, isDaily, setLabel;
+let json, highs, book, state, last = null, stale = true, lang;
+const t = () => tr(lang, SP?.id);
+const loc = () => LOCALE[lang];
+function useSpecies(id) {
+  SP = SPECIES[id];
+  ({ GROUPS, CALCS, groupOf, familyOf, isDaily, setLabel } = SP);
+}
 
 // ---------- numbers ----------
 function parseNum(s) {
@@ -36,44 +40,38 @@ const plain = (v) => (v == null || Number.isNaN(v) ? '' : v.toLocaleString(loc()
 // ---------- workbook lookups ----------
 const cell = (s, a) => book.get(s, a);
 const trim = (v) => String(v ?? '').trim();
-function ingName(index, lang = state.lang) {
-  const r = 47 + index, pt = trim(cell('Ingredientes', 'B' + r));
-  if (lang === 'pt') return pt;
-  return trim(cell('Ingredientes', (lang === 'en' ? 'G' : 'C') + (r + 743))) || pt;
-}
-function nutName(fr) { // Formular row -> name; the workbook's translation table sits 1719 rows below Nutrientes
-  const pt = trim(cell('Formular', 'H' + fr));
-  if (state.lang === 'pt') return pt;
-  return trim(cell('Nutrientes', (state.lang === 'en' ? 'E' : 'D') + (fr - 2 + 1719))) || pt;
-}
+const ingName = (index, l = lang) => SP.ingName(cell, index, l);
+const nutName = (fr) => SP.nutName(cell, fr, lang);
 const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 // ---------- state ----------
 function defaults() { // always from the workbook as saved, never from a solved copy
-  const pristine = new PPFR(json, null).book, cell = (s, a) => pristine.get(s, a), ings = [];
+  const pristine = new SP.Engine(json, null).book, cell = (s, a) => pristine.get(s, a), ings = [];
   for (let r = 5; r <= 34; r++) {
     const index = cell('Ingredientes', 'B' + r);
-    if (index > 1) ings.push({ index, cost: cell('Ingredientes', 'C' + r), min: cell('Ingredientes', 'D' + r) ?? 0, max: cell('Ingredientes', 'E' + r) ?? 10000 });
+    if (index > 1) ings.push({ index, cost: cell('Ingredientes', 'C' + r), min: cell('Ingredientes', 'D' + r) ?? 0, max: cell('Ingredientes', 'E' + r) ?? SP.defMax });
   }
   const calc = {};
   for (const [col, c] of Object.entries(CALCS)) calc[col] = Object.fromEntries(c.fields.map((f) => [f.id, cell(c.sheet, f.cell)]));
   return {
-    v: 1, lang: navigator.language?.startsWith('es') ? 'es' : navigator.language?.startsWith('en') ? 'en' : 'pt',
-    set: DEFAULT_SET, calc, ingredients: ings,
-    energy: cell('Ingredientes', 'FY1') === 1 ? 'suinos' : 'porcas',
-    minerals: MINERALS.map((_, i) => cell('Nutrientes', 'DG' + (69 + i))),
-    maxIntake: cell('Nutrientes', 'DD2'), batch: cell('Ficha de Mistura', 'D5') ?? 1000,
+    v: 1, species: SP.id, set: SP.DEFAULT_SET, calc, ingredients: ings,
+    ...SP.defaults(cell), batch: cell('Ficha de Mistura', 'D5') ?? 1000,
   };
 }
 function load() {
   const d = defaults();
   try {
-    const s = JSON.parse(localStorage.getItem(STORE));
-    if (s && s.v === 1) return { ...d, ...s, calc: { ...d.calc, ...s.calc } };
+    const s = JSON.parse(localStorage.getItem(SP.store));
+    if (s && s.v === 1) { delete s.lang; return { ...d, ...s, species: SP.id, calc: { ...d.calc, ...s.calc } }; }
   } catch {}
   return d;
 }
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} };
+function loadLang() { // one language for the whole site; older visits kept it in the swine state
+  let l = null;
+  try { l = localStorage.getItem(LANG) || JSON.parse(localStorage.getItem(SPECIES.suinos.store))?.lang; } catch {}
+  return LANGS[l] ? l : navigator.language?.startsWith('es') ? 'es' : navigator.language?.startsWith('en') ? 'en' : 'pt';
+}
+const save = () => { try { localStorage.setItem(SP.store, JSON.stringify(state)); } catch {} };
 function touch() { save(); if (!stale) { stale = true; markStale(); } }
 
 // ---------- formulate ----------
@@ -88,7 +86,7 @@ function formulate() {
   const st = structuredClone(state); // the inputs this result belongs to: saving, sharing and the Costs tab use them
   const { p, s } = run(json, highs, st);
   book = p.book; // the result screens read the workbook in its solved state
-  const out = { s, p, st, set: st.set, daily: isDaily(st.set) };
+  const out = { s, p, st, set: st.set, daily: isDaily(st.set), total: SP.total(p.book.get.bind(p.book)) };
   if (s.status !== 'Optimal') out.diag = p.diagnose(s.model);
   last = out; stale = false;
   renderResult(out);
@@ -96,31 +94,33 @@ function formulate() {
 
 // ---------- share link: the inputs travel in the URL hash, nothing is sent anywhere ----------
 function shareURL() {
-  const st = last.st, d = { s: st.set, e: st.energy === 'suinos' ? 1 : 2, m: st.minerals, b: st.batch, i: st.ingredients.map((x) => [x.index, x.cost, x.min, x.max]) };
+  const st = last.st, d = { ...(SP.id === 'frango' ? { a: 'f' } : {}), s: st.set, m: st.minerals, b: st.batch, i: st.ingredients.map((x) => [x.index, x.cost, x.min, x.max]), ...SP.encode(st) };
   if (CALCS[st.set]) d.c = st.calc[st.set];
-  if (isDaily(st.set)) d.x = st.maxIntake;
   return location.href.split('#')[0] + '#f=' + btoa(JSON.stringify(d)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
-function fromHash() { // null: no link; false: a damaged link; else the inputs it carries, checked like typed ones
+function readHash() { // the link's data, or null (no link) or false (damaged); links without "a" are swine links
   const m = /^#f=([\w-]+)$/.exec(location.hash);
   if (!m) return null;
+  try { const d = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))); return d && typeof d === 'object' ? d : false; } catch { return false; }
+}
+const hashSpecies = (d) => (d ? (d.a === 'f' ? 'frango' : 'suinos') : null);
+function fromHash() { // null: no link; false: a damaged link; else the inputs it carries, checked like typed ones
+  const d = readHash();
+  if (d === null) return null;
   history.replaceState(null, '', location.pathname + location.search);
-  try {
-    const d = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')));
-    const n = (v, lo = 0, hi = Infinity) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
-    const ok = groupOf(d.s) && [1, 2].includes(d.e) && Array.isArray(d.m) && d.m.length === 5 && d.m.every((v) => v === 1 || v === 2)
-      && Array.isArray(d.i) && d.i.length <= 30 && d.i.every((x) => Array.isArray(x) && LIB.includes(x[0]) && n(x[1]) && n(x[2]) && n(x[3]) && x[3] >= x[2]);
-    if (!ok) return false;
-    const st = { set: d.s, energy: d.e === 1 ? 'suinos' : 'porcas', minerals: d.m, ingredients: d.i.map(([index, cost, min, max]) => ({ index, cost, min, max })) };
-    if (n(d.b, 1e-9, 1e9)) st.batch = d.b;
-    if (isDaily(d.s)) { if (!n(d.x, 200, 20000)) return false; st.maxIntake = d.x; }
-    const calc = CALCS[d.s];
-    if (calc) {
-      if (!calc.fields.every((f) => (f.options ? f.options.some(([v]) => v === d.c?.[f.id]) : n(d.c?.[f.id], f.min, f.max)))) return false;
-      st.calc = { ...state.calc, [d.s]: Object.fromEntries(calc.fields.map((f) => [f.id, d.c[f.id]])) };
-    }
-    return st;
-  } catch { return false; }
+  if (!d || hashSpecies(d) !== SP.id) return false;
+  const ok = groupOf(d.s) && Array.isArray(d.m) && d.m.length === 5 && d.m.every((v) => v === 1 || v === 2)
+    && Array.isArray(d.i) && d.i.length <= 30 && d.i.every((x) => Array.isArray(x) && LIB.includes(x[0]) && okNum(x[1]) && okNum(x[2]) && okNum(x[3]) && x[3] >= x[2]);
+  const extra = ok && SP.decode(d);
+  if (!extra) return false;
+  const st = { set: d.s, minerals: d.m, ingredients: d.i.map(([index, cost, min, max]) => ({ index, cost, min, max })), ...extra };
+  if (okNum(d.b, 1e-9, 1e9)) st.batch = d.b;
+  const calc = CALCS[d.s];
+  if (calc) {
+    if (!okCalc(calc, d.c)) return false;
+    st.calc = { ...state.calc, [d.s]: Object.fromEntries(calc.fields.map((f) => [f.id, d.c[f.id]])) };
+  }
+  return st;
 }
 async function copyLink() {
   const url = shareURL();
@@ -133,12 +133,12 @@ function toast(msg) {
 }
 
 // ---------- saved formulas (this browser only) ----------
-function readSaved() { try { const a = JSON.parse(localStorage.getItem(SAVED)); return Array.isArray(a) ? a : []; } catch { return []; } }
-function writeSaved(a) { try { localStorage.setItem(SAVED, JSON.stringify(a)); } catch {} }
+function readSaved() { try { const a = JSON.parse(localStorage.getItem(SP.saved)); return Array.isArray(a) ? a.filter((f) => groupOf(f.set)) : []; } catch { return []; } }
+function writeSaved(a) { try { localStorage.setItem(SP.saved, JSON.stringify(a)); } catch {} }
 function saveFormula() {
-  const { s, st, p } = last, L = t(), J8 = num(p.book.get('Formular', 'J8'));
-  const items = st.ingredients.map((x, i) => [x.index, (s.E[i] / J8) * 100]).filter(([, pct]) => pct > 1e-9);
-  const { lang, ...inputs } = st;
+  const { s, st, p, total } = last, L = t();
+  const items = st.ingredients.map((x, i) => [x.index, (s.E[i] / total) * 100]).filter(([, pct]) => pct > 1e-9);
+  const inputs = st;
   const list = readSaved();
   list.unshift({ id: Date.now().toString(36), name: setLabel(st.set, (a) => p.book.get('Nutrientes', a), L, loc()), date: Date.now(), set: st.set, per100: num(p.book.get('Formular', 'I1')), items, st: inputs });
   writeSaved(list); renderSaved(); refreshCompare(); toast(L.savedOk);
@@ -154,6 +154,10 @@ function renderSaved() {
 }
 
 // ---------- rendering: setup column ----------
+const segs = (name, opts, cur, attrs = '') => opts.map(([v, txt]) => `<label><input type="radio" name="${name}" value="${v}"${cur === v ? ' checked' : ''}${attrs}><span>${esc(txt)}</span></label>`).join('');
+function numField(id, label, v, [min, max], unit, attrs = '') {
+  return `<div class="field"><label class="label" for="${id}">${esc(label)}</label><div class="num"><input id="${id}" inputmode="decimal" value="${esc(plain(v))}" aria-describedby="${id}-r" data-min="${min}" data-max="${max}"${attrs}><span class="unit">${esc(unit)}</span></div><span class="range" id="${id}-r">${fmt(min, 0)}–${fmt(max, 0)}</span></div>`;
+}
 function renderAnimal() {
   const L = t(), get = (a) => cell('Nutrientes', a);
   const opts = GROUPS.map((g) => `<optgroup label="${esc(L.g[g.id])}">${g.cols.map((c) =>
@@ -164,21 +168,24 @@ function renderAnimal() {
     if (f.options) return `<div class="field"><span class="label" id="${id}">${esc(L[f.id])}</span><div class="seg" role="radiogroup" aria-labelledby="${id}">${f.options.map(([val, k]) =>
       `<label><input type="radio" name="${id}" data-calc="${f.id}" value="${val}"${v === val ? ' checked' : ''}><span>${esc(L[k])}</span></label>`).join('')}</div></div>`;
     const sc = f.scale || 1, shown = v / sc, dec = sc === 100 ? 2 : sc === 10 ? 1 : 0;
-    return `<div class="field"><label class="label" for="${id}">${esc(L[f.id])}</label><div class="num"><input id="${id}" inputmode="decimal" data-calc="${f.id}" value="${esc(plain(shown))}" aria-describedby="${id}-r"><span class="unit">${esc(f.unit === '' ? '' : f.unit)}</span></div><span class="range" id="${id}-r">${fmt(f.min / sc, dec)}–${fmt(f.max / sc, dec)}</span></div>`;
+    return `<div class="field"><label class="label" for="${id}">${esc(L[f.id])}</label><div class="num"><input id="${id}" inputmode="decimal" data-calc="${f.id}" value="${esc(plain(shown))}" aria-describedby="${id}-r"><span class="unit">${esc(f.unit === 'days' ? L.days : f.unit)}</span></div><span class="range" id="${id}-r">${fmt(f.min / sc, dec)}–${fmt(f.max / sc, dec)}</span></div>`;
   }).join('') : '';
   const ref = get(state.set + '6');
+  const minerals = `<table class="minerals"><caption>${esc(L.minerals)}</caption><tbody>${MINERALS.map((m, i) => `<tr><th scope="row">${esc(L[m])}</th><td><div class="seg" role="radiogroup" aria-label="${esc(L[m])}">
+        ${segs('min-' + m, [[1, L.inorganic], [2, L.organic]], state.minerals[i], ` data-mineral="${i}"`)}</div></td></tr>`).join('')}</tbody></table>`;
+  const settings = SP.id === 'suinos'
+    ? `<div class="field"><span class="label" id="en-l">${esc(L.energy)}</span><div class="seg" role="radiogroup" aria-labelledby="en-l">
+        ${segs('energy', [['suinos', L.energySwine], ['porcas', L.energySows]], state.energy)}</div></div>${minerals}`
+    : `${minerals}<div class="grid">${numField('phytase', L.phytase, state.phytase, SP.phytaseRange, 'FTU/g')}</div>
+      <fieldset class="calc"><legend>${esc(L.prob)}</legend><div class="grid">${L.probNames.map((n, i) => numField('prob-' + i, n, state.prob[i], SP.probRange, '%', ` data-prob="${i}"`)).join('')}</div>
+      <p class="note">${esc(L.probNote)}</p></fieldset>`;
   $('#animal').innerHTML = `
     <div class="field wide"><label class="label" for="set">${esc(L.requirement)}</label>
       <select id="set">${opts}</select>
-      <p class="meta">${esc(daily ? L.basisDaily : L.basisDiet)} · ${esc(L.source)}: Rostagno et al., 2017 · Excel <span class="code">Nutrientes!${state.set}</span></p></div>
+      <p class="meta">${esc(daily ? L.basisDaily : L.basisDiet)} · ${esc(L.source)}: ${esc(SP.source(get, state.set))} · Excel <span class="code">Nutrientes!${state.set}</span></p></div>
     ${calc ? `<fieldset class="calc"><legend>${esc(L.calcInputs)}</legend><div class="grid">${fields}</div></fieldset>` : ''}
     ${daily ? `<div class="field"><label class="label" for="maxIntake">${esc(L.maxIntake)}</label><div class="num"><input id="maxIntake" inputmode="decimal" value="${esc(plain(state.maxIntake))}" aria-describedby="maxIntake-r"><span class="unit">${esc(L.amountUnitDay)}</span></div><span class="range" id="maxIntake-r">${fmt(200, 0)}–${fmt(20000, 0)} · ${esc(fill(L.maxIntakeHint, { v: fmt(ref, 0) }))}</span></div>` : ''}
-    <details class="settings"><summary>${esc(L.settings)}</summary>
-      <div class="field"><span class="label" id="en-l">${esc(L.energy)}</span><div class="seg" role="radiogroup" aria-labelledby="en-l">
-        ${[['suinos', L.energySwine], ['porcas', L.energySows]].map(([v, s]) => `<label><input type="radio" name="energy" value="${v}"${state.energy === v ? ' checked' : ''}><span>${esc(s)}</span></label>`).join('')}</div></div>
-      <table class="minerals"><caption>${esc(L.minerals)}</caption><tbody>${MINERALS.map((m, i) => `<tr><th scope="row">${esc(L[m])}</th><td><div class="seg" role="radiogroup" aria-label="${esc(L[m])}">
-        ${[[1, L.inorganic], [2, L.organic]].map(([v, s]) => `<label><input type="radio" name="min-${m}" data-mineral="${i}" value="${v}"${state.minerals[i] === v ? ' checked' : ''}><span>${esc(s)}</span></label>`).join('')}</div></td></tr>`).join('')}</tbody></table>
-    </details>`;
+    <details class="settings"><summary>${esc(L.settings)}</summary>${settings}</details>`;
   checkFields();
 }
 
@@ -193,6 +200,7 @@ function checkFields() {
   const calc = CALCS[state.set];
   if (calc) for (const f of calc.fields) if (!f.options) { const el = $('#f-' + f.id); if (el) rangeError(el, f.min / (f.scale || 1), f.max / (f.scale || 1)); }
   const mi = $('#maxIntake'); if (mi) rangeError(mi, 200, 20000);
+  document.querySelectorAll('#animal [data-min]').forEach((el) => rangeError(el, +el.dataset.min, +el.dataset.max));
 }
 function fieldsOk() { return !document.querySelector('#animal [aria-invalid="true"]'); }
 
@@ -204,8 +212,8 @@ function renderIngredients() {
     return `<tr data-i="${i}">
       <th scope="row"><span class="ing-name">${esc(name)}</span></th>
       <td><input inputmode="decimal" data-k="cost" value="${esc(plain(x.cost))}" aria-label="${esc(L.price + ' ' + L.perKg + ': ' + name)}" placeholder="0,00"></td>
-      <td><input inputmode="decimal" data-k="min" value="${esc(plain(x.min))}" aria-label="${esc(L.min + ' g: ' + name)}"></td>
-      <td><input inputmode="decimal" data-k="max" value="${esc(plain(x.max))}" aria-label="${esc(L.max + ' g: ' + name)}"></td>
+      <td><input inputmode="decimal" data-k="min" value="${esc(plain(x.min))}" aria-label="${esc(`${L.min} ${SP.unit}: ${name}`)}"></td>
+      <td><input inputmode="decimal" data-k="max" value="${esc(plain(x.max))}" aria-label="${esc(`${L.max} ${SP.unit}: ${name}`)}"></td>
       <td><button class="icon" data-remove="${i}" aria-label="${esc(fill(L.remove, { x: name }))}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></td></tr>`;
   }).join('');
   const add = $('#add');
@@ -226,13 +234,12 @@ function search(q) {
 }
 function pick(index) {
   if (state.ingredients.length >= 30) return;
-  state.ingredients.push({ index, cost: null, min: 0, max: cell('Ingredientes', 'E' + (47 + index)) ?? 10000 });
+  state.ingredients.push({ index, cost: null, min: 0, max: SP.libMax(cell, index) });
   $('#add').value = ''; search(''); renderIngredients(); touch();
   const rows = document.querySelectorAll('#ing-body tr'); rows[rows.length - 1]?.querySelector('input')?.focus();
 }
 
 // ---------- rendering: result column ----------
-const FAM_TAG = { leitoes: 'orange', mc: 'blue', f: 'pink', mi: 'green', gest: 'purple', lac: 'yellow' };
 function tagSVG() { // a panel ear tag: neck with the stud through its hole, rounded body
   return `<svg class="tag-shape" viewBox="0 0 360 240" aria-hidden="true" preserveAspectRatio="none"><path fill-rule="evenodd" d="M180 0A30 30 0 0 1 210 30V40H322A38 38 0 0 1 360 78V202A38 38 0 0 1 322 240H38A38 38 0 0 1 0 202V78A38 38 0 0 1 38 40H150V30A30 30 0 0 1 180 0Z"/><path class="rim" fill="none" d="M42 50H318A30 30 0 0 1 348 80V200A30 30 0 0 1 318 228H42A30 30 0 0 1 12 200V80A30 30 0 0 1 42 50Z"/><circle class="stud" cx="180" cy="28" r="15"/><circle class="stud-core" cx="180" cy="28" r="7"/></svg>`;
 }
@@ -253,10 +260,10 @@ function renderResult(r) {
   if (r.error) { box.innerHTML = `<div class="alert" role="alert"><p>${esc(r.error)}</p></div>`; return; }
   const { s, p, set, daily } = r, fam = familyOf(set);
   const label = setLabel(set, (a) => cell('Nutrientes', a), L, loc());
-  const J8 = num(cell('Formular', 'J8'));
+  const J8 = r.total;
   const optimal = s.status === 'Optimal';
   const tag = optimal ? `
-    <figure class="tag tag--${FAM_TAG[fam]}" aria-label="${esc(L.costPer100)}: ${esc(fmt(num(cell('Formular', 'I1')), 2))}">
+    <figure class="tag tag--${SP.famTag[fam]}" aria-label="${esc(L.costPer100)}: ${esc(fmt(num(cell('Formular', 'I1')), 2))}">
       ${tagSVG()}
       <div class="tag-ink">
         <span class="tag-fam">${esc(L.tagShort[fam])}</span>
@@ -296,8 +303,8 @@ function renderResult(r) {
 
 let compareId = null;
 const signed = (v, d) => (Math.abs(v) < 0.5 * 10 ** -d ? fmt(0, d) : (v > 0 ? '+' : '−') + fmt(Math.abs(v), d));
-function formulaTable({ s, st, daily }) {
-  const L = t(), J8 = num(cell('Formular', 'J8')), saved = readSaved(), cmp = saved.find((f) => f.id === compareId);
+function formulaTable({ s, st, daily, total }) {
+  const L = t(), J8 = total, saved = readSaved(), cmp = saved.find((f) => f.id === compareId), amt = SP.unit !== '%'; // broilers: amounts are already %
   const rows = st.ingredients.map((x, i) => ({ x, i, e: s.E[i] })).filter((o) => o.e > 1e-9).sort((a, b) => b.e - a.e);
   const lo = s.model.lo, hi = s.model.hi;
   const maxPct = Math.max(...rows.map((o) => o.e / J8 * 100), 1);
@@ -308,14 +315,14 @@ function formulaTable({ s, st, daily }) {
       <select id="compare"><option value="">${esc(L.compareNone)}</option>${saved.map((f) => `<option value="${esc(f.id)}"${f.id === compareId ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select></div>` : '';
   const per100 = num(cell('Formular', 'I1'));
   return `${select}<table class="data formula${cmp ? ' cmp' : ''}"><thead><tr><th scope="col">${esc(L.ingredient)}</th><th scope="col" class="n">${esc(L.inclusion)}</th>
-    <th scope="col" class="n opt">${esc(L.amount)} <small>${esc(daily ? L.amountUnitDay : L.amountUnitDiet)}</small></th><th scope="col" class="n opt">${esc(L.perKg)}</th>
+    ${amt ? `<th scope="col" class="n opt">${esc(L.amount)} <small>${esc(daily ? L.amountUnitDay : L.amountUnitDiet)}</small></th>` : ''}<th scope="col" class="n opt">${esc(L.perKg)}</th>
     ${cmp ? `<th scope="col" class="n">${esc(L.savedCol)} <small>%</small></th><th scope="col" class="n">${esc(L.diffCol)}</th>` : ''}</tr></thead>
     <tbody>${rows.map(({ x, i, e }) => {
       const pct = e / J8 * 100, bound = hi[i] < Infinity && near(e, hi[i]) ? L.atMax : lo[i] > 0 && near(e, lo[i]) ? L.atMin : '';
       return `<tr><th scope="row">${esc(ingName(x.index))}${bound ? ` <span class="chip">${esc(bound)}</span>` : ''}<span class="incl" style="--w:${(pct / maxPct * 100).toFixed(2)}" aria-hidden="true"></span></th>
-        <td class="n fig">${fmt(pct, 3)}</td><td class="n fig opt">${auto(e)}</td><td class="n fig opt">${fmt(x.cost, 2)}</td>${cmpCells(x.index, pct)}</tr>`;
-    }).join('')}${gone.map(([index]) => `<tr class="gone"><th scope="row">${esc(ingName(index))}</th><td class="n fig">${fmt(0, 3)}</td><td class="opt"></td><td class="opt"></td>${cmpCells(index, 0)}</tr>`).join('')}</tbody>
-    <tfoot><tr><th scope="row">${esc(L.total)}</th><td class="n fig">${fmt(100, 3)}</td><td class="n fig opt">${auto(J8)}</td><td class="opt"></td>${cmp ? `<td class="n fig">${fmt(100, 3)}</td><td></td>` : ''}</tr></tfoot></table>
+        <td class="n fig">${fmt(pct, 3)}</td>${amt ? `<td class="n fig opt">${auto(e)}</td>` : ''}<td class="n fig opt">${fmt(x.cost, 2)}</td>${cmpCells(x.index, pct)}</tr>`;
+    }).join('')}${gone.map(([index]) => `<tr class="gone"><th scope="row">${esc(ingName(index))}</th><td class="n fig">${fmt(0, 3)}</td>${amt ? '<td class="opt"></td>' : ''}<td class="opt"></td>${cmpCells(index, 0)}</tr>`).join('')}</tbody>
+    <tfoot><tr><th scope="row">${esc(L.total)}</th><td class="n fig">${fmt(100, 3)}</td>${amt ? `<td class="n fig opt">${auto(J8)}</td>` : ''}<td class="opt"></td>${cmp ? `<td class="n fig">${fmt(100, 3)}</td><td></td>` : ''}</tr></tfoot></table>
     ${cmp ? `<p class="legend cost-vs">${esc(fill(L.costVs, { a: fmt(per100, 2), b: fmt(cmp.per100, 2), n: cmp.name, d: signed(per100 - cmp.per100, 2) }))}</p>` : ''}`;
 }
 function refreshCompare() { // the saved list changed: redraw the Formula tab if a result is showing
@@ -336,38 +343,37 @@ function mixTable({ s, st }) {
 let onlyActive = false;
 function nutrientTable({ p }) {
   const L = t(), cons = constraintRows(p), rows = [];
-  for (let fr = 8; fr <= 168; fr++) {
+  for (let fr = SP.nutRows[0]; fr <= SP.nutRows[1]; fr++) {
     const name = nutName(fr);
-    if (!name || name === 'Nutrient') continue;
+    if (!name || /^Nutriente?\s*-?$/i.test(name)) continue; // the workbooks' unused placeholder rows
     const I = cell('Formular', 'I' + fr), J = cell('Formular', 'J' + fr), K = cell('Formular', 'K' + fr), c = cons.get(fr) || {};
     const bindMin = c.min && near(num(J), num(I)), bindMax = c.max && near(num(J), num(K));
     const stars = trim(cell('Formular', 'M' + fr));
     const active = bindMin || bindMax || !!stars;
-    const N = cell('Especif. Ração', 'N' + (fr + 2)), O = trim(cell('Especif. Ração', 'O' + (fr + 2)));
+    const N = SP.perKgFeed && cell('Especif. Ração', 'N' + (fr + 2)), O = SP.perKgFeed && trim(cell('Especif. Ração', 'O' + (fr + 2)));
     rows.push(`<tr class="${active ? 'is-active' : ''}"${!active ? ' data-quiet' : ''}><th scope="row">${esc(name)}</th><td class="u">${esc(trim(cell('Formular', 'L' + fr)))}</td>
       <td class="n fig ${c.min ? '' : 'info'}">${auto(num(I))}</td><td class="n fig prov">${auto(num(J))}${bindMin || bindMax ? `<span class="mark" title="${esc(L.binding)}"><span class="sr">${esc(L.binding)}</span></span>` : ''}</td>
       <td class="n fig ${c.max ? '' : 'info'}">${auto(num(K))}</td><td class="n stars">${esc(stars)}</td>
-      <td class="n fig per">${typeof N === 'number' ? `${auto(N)} <small>${esc(O === '-' ? '' : O)}</small>` : ''}</td></tr>`);
+      ${SP.perKgFeed ? `<td class="n fig per">${typeof N === 'number' ? `${auto(N)} <small>${esc(O === '-' ? '' : O)}</small>` : ''}</td>` : ''}</tr>`);
   }
   return `<div class="filter seg" role="radiogroup" aria-label="${esc(L.tabNutrients)}">
       <label><input type="radio" name="nf" value="all"${onlyActive ? '' : ' checked'}><span>${esc(L.all)}</span></label>
       <label><input type="radio" name="nf" value="active"${onlyActive ? ' checked' : ''}><span>${esc(L.onlyActive)}</span></label></div>
     <table class="data nutrients${onlyActive ? ' only-active' : ''}"><thead><tr><th scope="col">${esc(L.nutrient)}</th><th scope="col">${esc(L.unit)}</th><th scope="col" class="n">${esc(L.requirementCol)}</th>
-      <th scope="col" class="n">${esc(L.provided)}</th><th scope="col" class="n">${esc(L.maximum)}</th><th scope="col"><span class="sr">*</span></th><th scope="col" class="n">${esc(L.perKgFeed)}</th></tr></thead>
+      <th scope="col" class="n">${esc(L.provided)}</th><th scope="col" class="n">${esc(L.maximum)}</th><th scope="col"><span class="sr">*</span></th>${SP.perKgFeed ? `<th scope="col" class="n per">${esc(L.perKgFeed)}</th>` : ''}</tr></thead>
     <tbody>${rows.join('')}</tbody></table><p class="legend">${esc(L.legend)}</p>`;
 }
 
-// The workbook's Gráficos sheet: P = Q / R * 100 (provided over requirement; intake over its maximum), 9 charts by row range.
-const CHART_ROWS = [[4, 13], [14, 27], [28, 39], [40, 57], [58, 74], [75, 87], [88, 116], [117, 140], [141, 164]];
+// The workbook's Gráficos sheet: P = Q / R * 100 (provided over requirement; swine intake over its maximum), 9 charts by row range.
 const CHART_MAX = 200;
 function charts({ p }) {
   const L = t(), cons = constraintRows(p);
-  const groups = CHART_ROWS.map(([a, b], g) => {
+  const groups = SP.chartRows.map(([a, b], g) => {
     const rows = [];
     for (let gr = a; gr <= b; gr++) {
       const P = cell('Gráficos', 'P' + gr);
       if (typeof P !== 'number' || !Number.isFinite(P)) continue; // #DIV/0!: no requirement, as in Excel
-      const fr = gr + 4, Q = num(cell('Gráficos', 'Q' + gr)), R = num(cell('Gráficos', 'R' + gr)), c = cons.get(fr) || {};
+      const fr = gr + SP.chartOff, Q = num(cell('Gráficos', 'Q' + gr)), R = num(cell('Gráficos', 'R' + gr)), c = cons.get(fr) || {};
       const stars = trim(cell('Formular', 'M' + fr));
       const bound = (c.min && near(Q, num(cell('Formular', 'I' + fr)))) || (c.max && near(Q, num(cell('Formular', 'K' + fr))));
       const state = stars ? 'short' : bound ? 'bound' : 'ok', u = trim(cell('Formular', 'L' + fr)).replace(/^-$/, '');
@@ -376,8 +382,8 @@ function charts({ p }) {
       rows.push(`<li class="cbar is-${state}" tabindex="0">
         <span class="cname">${esc(nutName(fr))}</span>
         <span class="ctrack"><span class="cfill" style="width:${w.toFixed(2)}%"></span>${P > CHART_MAX ? '<span class="cover" aria-hidden="true">›</span>' : ''}</span>
-        <span class="cval fig">${fmt(P, 1)}%${gr === 4 ? ` <small>${esc(L.ofMax)}</small>` : ''}${status ? ` <span class="cstate">${esc(status)}</span>` : ''}</span>
-        <span class="ctip" role="tooltip">${esc(L.provided)} ${auto(Q)} ${esc(u)} · ${esc(gr === 4 ? L.maximum : L.requirementCol)} ${auto(R)} ${esc(u)}</span></li>`);
+        <span class="cval fig">${fmt(P, 1)}%${gr === SP.chartMaxRow ? ` <small>${esc(L.ofMax)}</small>` : ''}${status ? ` <span class="cstate">${esc(status)}</span>` : ''}</span>
+        <span class="ctip" role="tooltip">${esc(L.provided)} ${auto(Q)} ${esc(u)} · ${esc(gr === SP.chartMaxRow ? L.maximum : L.requirementCol)} ${auto(R)} ${esc(u)}</span></li>`);
     }
     return rows.length ? `<figure class="chart"><figcaption>${esc(L.chartGroups[g])}</figcaption>
       <div class="cplot"><span class="cref" aria-hidden="true"><span>100%</span></span><ul>${rows.join('')}</ul></div></figure>` : '';
@@ -411,7 +417,7 @@ async function computeCosts(r) {
   r.busy = true;
   const { p, s, st } = r, g = (sh, a) => num(p.book.get(sh, a)), jobs = [];
   for (const [fr, c] of constraintRows(p)) {
-    if (fr === 8) continue; // intake: its limits come from the requirement table's consumption row
+    if (SP.skipCost.includes(fr)) continue; // swine intake: its limits come from the requirement table's consumption row
     const J = g('Formular', 'J' + fr), unit = trim(p.book.get('Formular', 'L' + fr)).replace(/^-$/, '');
     for (const side of ['min', 'max']) {
       const lim = g('Formular', (side === 'min' ? 'I' : 'K') + fr);
@@ -425,7 +431,7 @@ async function computeCosts(r) {
   for (const j of jobs) { progress(); await tick(); if (last !== r) return; const v = stricter(json, highs, st, j.fr, j.side); j.delta = v == null ? null : v - base; }
   for (const o of outs) {
     progress();
-    const gen = enteringPrice(json, highs, st, o.i, guessPrice(s, o.i));
+    const gen = enteringPrice(json, highs, st, o.i, guessPrice(s, o.i, st));
     let step;
     do { await tick(); if (last !== r) return; step = gen.next(); } while (!step.done);
     o.price = step.value;
@@ -464,21 +470,33 @@ function renderChrome() {
   const L = t();
   document.documentElement.lang = loc();
   document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = fill(L[el.dataset.t], { x: '', n: '' }).trim(); });
-  $('#langs').innerHTML = Object.entries(LANGS).map(([k, name]) => `<button lang="${LOCALE[k]}" aria-pressed="${k === state.lang}" data-lang="${k}" title="${name}">${k.toUpperCase()}</button>`).join('');
-  setBusy(!highs);
+  $('#langs').innerHTML = Object.entries(LANGS).map(([k, name]) => `<button lang="${LOCALE[k]}" aria-pressed="${k === lang}" data-lang="${k}" title="${name}">${k.toUpperCase()}</button>`).join('');
+  $('#tagline').textContent = SP ? L.tagline : L.taglineAll;
+  $('#species').innerHTML = SP ? Object.keys(SPECIES).map((id) => `<a href="?a=${id}"${id === SP.id ? ' aria-current="page"' : ''}>${esc(id === 'suinos' ? L.spSuinos : L.spFrango)}</a>`).join('') : '';
+  $('#species').hidden = !SP;
+  document.querySelectorAll('[data-unit]').forEach((el) => { el.textContent = SP?.unit ?? ''; });
+  document.title = SP ? `PPFR ${id2name(L)}: ${L.tagline.toLowerCase()}` : `PPFR: ${L.taglineAll.toLowerCase()}`;
+  if (SP) setBusy(!highs);
+}
+const id2name = (L) => (SP.id === 'suinos' ? L.spSuinos : L.spFrango);
+function renderPick() { // the first screen: choose the animal
+  const L = t();
+  $('#pick').innerHTML = `<h1 class="pick-title">${esc(L.pickTitle)}</h1><p class="pick-lead">${esc(L.pickLead)}</p>
+    <ul class="pick-list">${[['suinos', L.spSuinos, L.pickSuinos, 'yellow'], ['frango', L.spFrango, L.pickFrango, 'orange']].map(([id, name, note, c]) => `
+      <li><a class="pick-card tag--${c}" href="?a=${id}">${tagSVG()}<span class="pick-ink"><span class="pick-name">${esc(name)}</span><span class="pick-note">${esc(note)}</span><span class="pick-go">${esc(L.pickGo)} <span aria-hidden="true">→</span></span></span></a></li>`).join('')}</ul>`;
 }
 function setBusy(loading, working) {
   const b = $('#formulate');
   b.disabled = loading || working;
   b.querySelector('span').textContent = loading ? t().loadingSolver : working ? t().formulating : t().formulate;
 }
-function renderAll() { renderChrome(); renderAnimal(); renderIngredients(); renderSaved(); if (last) { book = last.p.book; renderResult(last); if (stale) markStale(); } }
+function renderAll() { renderChrome(); if (!SP) { renderPick(); return; } renderAnimal(); renderIngredients(); renderSaved(); if (last) { book = last.p.book; renderResult(last); if (stale) markStale(); } }
 
 // ---------- events ----------
 function bind() {
   document.addEventListener('click', (e) => {
-    const lang = e.target.closest('[data-lang]');
-    if (lang) { state.lang = lang.dataset.lang; save(); renderAll(); return; }
+    const lg = e.target.closest('[data-lang]');
+    if (lg) { lang = lg.dataset.lang; try { localStorage.setItem(LANG, lang); } catch {} renderAll(); return; }
     const rm = e.target.closest('[data-remove]');
     if (rm) { state.ingredients.splice(+rm.dataset.remove, 1); renderIngredients(); touch(); $('#add').focus(); return; }
     const opt = e.target.closest('#add-list [data-index]');
@@ -520,7 +538,7 @@ function bind() {
       const x = state.ingredients[+row.dataset.i], k = el.dataset.k;
       const bad = v === null ? k === 'cost' : Number.isNaN(v) || v < 0 || (k === 'max' && v < (x.min ?? 0));
       el.setAttribute('aria-invalid', bad);
-      x[k] = v === null ? (k === 'cost' ? null : k === 'min' ? 0 : 10000) : v;
+      x[k] = v === null ? (k === 'cost' ? null : k === 'min' ? 0 : SP.defMax) : v;
       touch(); return;
     }
     if (el.dataset.calc) {
@@ -529,6 +547,8 @@ function bind() {
       return;
     }
     if (el.id === 'maxIntake') { if (!rangeError(el, 200, 20000)) { state.maxIntake = v; touch(); } return; }
+    if (el.id === 'phytase') { if (!rangeError(el, +el.dataset.min, +el.dataset.max)) { state.phytase = v; touch(); } return; }
+    if (el.dataset.prob) { if (!rangeError(el, +el.dataset.min, +el.dataset.max)) { state.prob[+el.dataset.prob] = v; touch(); } return; }
     if (el.id === 'batch') { if (v > 0) { state.batch = v; save(); const p = $('#panel-mix'); if (p && last) { const keep = el.selectionStart; p.innerHTML = mixTable(last); const b = $('#batch'); b.focus(); b.setSelectionRange(keep, keep); } } return; }
     if (el.id === 'add') search(el.value);
   });
@@ -567,21 +587,38 @@ function selectTab(tab) {
 function openSaved(id) {
   const f = readSaved().find((x) => x.id === id);
   if (!f) return;
-  Object.assign(state, structuredClone(f.st), { lang: state.lang });
+  Object.assign(state, structuredClone(f.st), { species: SP.id });
   save(); renderAnimal(); renderIngredients(); touch();
   if (highs) $('#setup').requestSubmit();
 }
 
 // ---------- start ----------
 async function start() {
-  json = await (await fetch('engine/book.json?v=20261224c')).json();
-  book = new PPFR(json, null).book;
+  lang = loadLang();
+  const link = readHash(), id = hashSpecies(link) ?? new URLSearchParams(location.search).get('a');
+  if (!SPECIES[id]) { // no animal chosen yet: the choice screen
+    if (link === false) history.replaceState(null, '', location.pathname);
+    $('#pick').hidden = false; $('.work').hidden = true;
+    renderAll();
+    document.addEventListener('click', (e) => {
+      const lg = e.target.closest('[data-lang]');
+      if (lg) { lang = lg.dataset.lang; try { localStorage.setItem(LANG, lang); } catch {} renderAll(); }
+    });
+    return;
+  }
+  useSpecies(id);
+  if (new URLSearchParams(location.search).get('a') !== id) history.replaceState(null, '', `?a=${id}${location.hash}`);
+  json = await (await fetch(SP.book + '?v=20261224d')).json();
+  book = new SP.Engine(json, null).book;
+  LIB = SP.lib(cell);
   state = load();
   const shared = fromHash();
   if (shared) { Object.assign(state, shared); save(); }
   renderAll(); bind();
   if (shared !== null) toast(shared ? t().fromLink : t().linkBad);
   addEventListener('hashchange', () => { // a link pasted into a tab that already has the app open
+    const d = readHash();
+    if (d && hashSpecies(d) !== SP.id) { location.replace(`?a=${hashSpecies(d)}${location.hash}`); return; } // the other animal: its own page
     const st = fromHash();
     if (st === null) return;
     toast(st ? t().fromLink : t().linkBad);
@@ -589,12 +626,14 @@ async function start() {
     Object.assign(state, st); save(); renderAnimal(); renderIngredients(); touch();
     if (highs) $('#setup').requestSubmit();
   });
-  const sheet = Promise.race([readSheet(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))])
+  // Swine: the author's Google Sheet, read silently over the embedded Excel copy. Broilers: the Excel copy (sheet to come).
+  const sheet = !SP.sheet ? Promise.resolve() : Promise.race([readSheet(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))])
     .then((d) => { const ch = applyToBook(json, mapToWorkbook(d)); if (ch.length) console.info('Sheet values that differ from the Excel copy:', ch); })
     .catch((err) => { console.warn('Google Sheet not read, using the embedded Excel copy:', err); });
   const solver = loadHighs().then((h) => { highs = h; });
   await Promise.allSettled([sheet, solver]);
-  book = new PPFR(json, null).book; // names and defaults now come from the sheet
+  book = new SP.Engine(json, null).book; // names and defaults now come from the sheet
+  LIB = SP.lib(cell);
   renderChrome(); renderAnimal(); renderIngredients();
   if (highs) { formulate(); stale = false; }
   setBusy(!highs, false);

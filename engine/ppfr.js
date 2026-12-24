@@ -1,5 +1,5 @@
 // PPFR formulation engine: the workbook's own formulas (via xl.js) + the Solver model saved in the workbook, solved with HiGHS.
-import { Book, addr, parseAddr, colStr, isErr } from './xl.js';
+import { Book, addr, parseAddr, colStr, isErr } from './xl.js?v=20261224d';
 
 const F = 'Formular', ROWS = Array.from({ length: 30 }, (_, i) => 8 + i);
 
@@ -187,7 +187,7 @@ export class PPFR {
     const num = (c) => `${c >= 0 ? '+' : '-'} ${Math.abs(c).toPrecision(17)}`;
     const expr = (v) => v.map((c, i) => (c ? `${num(c)} x${i}` : '')).filter(Boolean).join(' ') || '0 x0';
     // each violation relative to its own size: the requirement, or for rows with rhs 0 (ratios) the row at full intake
-    const full = this.num(F, 'K8') || 100;
+    const full = this.fullScale();
     const w = cons.map((c) => 1 / Math.max(Math.abs(c.rhs) > 1e-12 ? Math.abs(c.rhs) : Math.max(...c.coef.map(Math.abs)) * full, 1e-9));
     const L = ['Minimize', ' v: ' + w.map((x, k) => `${num(x)} s${k}`).join(' '), 'Subject To'];
     cons.forEach((c, k) => L.push(` d${k}: ${expr(c.coef)} ${c.sense === '>=' ? '+' : '-'} 1 s${k} ${c.sense} ${c.rhs.toPrecision(17)}`));
@@ -200,6 +200,7 @@ export class PPFR {
     const rows = [...new Set(cons.filter((c, k) => (res.Columns['s' + k]?.Primal ?? 0) > 1e-9).map((c) => c.r))];
     return { E, rows };
   }
+  fullScale() { return this.num(F, 'K8') || 100; } // the largest feed amount: the intake limit
   // The judge: Excel's own formulas evaluate the answer against every saved Solver constraint.
   check(rtol = 1e-7) {
     const bad = [];

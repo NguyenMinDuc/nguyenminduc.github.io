@@ -132,7 +132,7 @@ export class Book {
     let v = null;
     if (cell) {
       const f = cell[0];
-      if (typeof f === 'string' && f.startsWith('=')) {
+      if (typeof f === 'string' && f.startsWith('=') && f.length > 1) { // a lone '=' is text (frango Ingredientes row 561)
         if (this.stack.has(k)) throw new Error('Circular reference at ' + k);
         this.stack.add(k);
         try { v = this.evalAst(this.compile(f), sheet); } finally { this.stack.delete(k); }
@@ -223,6 +223,10 @@ export class Book {
         }
         return s;
       }
+      case 'NORM.S.INV': case '_XLFN.NORM.S.INV': {
+        const p = toNum(ev(A[0])); if (isErr(p)) return p;
+        return p <= 0 || p >= 1 ? ERR('#NUM!') : normsinv(p);
+      }
       case 'OFFSET': {
         const base = this.evalAst(A[0], sheet); const dr = toNum(ev(A[1])), dc = A[2] ? toNum(ev(A[2])) : 0;
         if (isErr(dr)) return dr; if (isErr(dc)) return dc;
@@ -231,5 +235,25 @@ export class Book {
     }
     throw new Error('Unsupported function ' + n.f);
   }
+}
+// Inverse standard normal: Wichura's algorithm AS241 (PPND16), about 1e-16 relative accuracy.
+function normsinv(p) {
+  const q = p - 0.5, poly = (c, x) => c.reduceRight((a, k) => a * x + k, 0);
+  if (Math.abs(q) <= 0.425) {
+    const r = 0.180625 - q * q;
+    return q * poly([3.387132872796366608, 133.14166789178437745, 1971.5909503065514427, 13731.693765509461125, 45921.953931549871457, 67265.770927008700853, 33430.575583588128105, 2509.0809287301226727], r)
+      / poly([1, 42.313330701600911252, 687.1870074920579083, 5394.1960214247511077, 21213.794301586595867, 39307.89580009271061, 28729.085735721942674, 5226.495278852545925], r);
+  }
+  let r = Math.sqrt(-Math.log(q < 0 ? p : 1 - p)), x;
+  if (r <= 5) {
+    r -= 1.6;
+    x = poly([1.42343711074968357734, 4.6303378461565452959, 5.7694972214606914055, 3.64784832476320460504, 1.27045825245236838258, 0.24178072517745061177, 0.0227238449892691845833, 7.7454501427834140764e-4], r)
+      / poly([1, 2.05319162663775882187, 1.6763848301838038494, 0.68976733498510000455, 0.14810397642748007459, 0.0151986665636164571966, 5.475938084995344946e-4, 1.05075007164441684324e-9], r);
+  } else {
+    r -= 5;
+    x = poly([6.6579046435011037772, 5.4637849111641143699, 1.7848265399172913358, 0.29656057182850489123, 0.026532189526576123093, 0.0012426609473880784386, 2.71155556874348757815e-5, 2.01033439929228813265e-7], r)
+      / poly([1, 0.59983220655588793769, 0.13692988092273580531, 0.0148753612908506148525, 7.868691311456132591e-4, 1.8463183175100546818e-5, 1.4215117583164458887e-7, 2.04426310338993978564e-15], r);
+  }
+  return q < 0 ? -x : x;
 }
 export { addr, parseAddr, colNum, colStr, isErr };

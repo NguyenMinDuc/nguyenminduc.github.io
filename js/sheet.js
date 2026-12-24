@@ -2,7 +2,7 @@
 // Only literal cells are replaced: the workbook's formulas always stay as the author wrote them.
 // Read path verified against Excel (see tests/test_sheet.mjs): gviz JSON with header and data rows fetched apart,
 // because gviz drops cells whose type differs from the column's majority; CSV export for the small mixed tab.
-import { colNum, colStr } from '../engine/xl.js';
+import { colNum, colStr } from '../engine/xl.js?v=20261224d';
 
 export const SHEET_ID = '1Akdu47L_n8nq4_z7n4GW9hgTZZgR1aoHb6U4tRFpVbw';
 export const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;
@@ -99,7 +99,7 @@ export function applyToBook(json, cells) {
   const changed = [];
   for (const [s, a, v] of cells) {
     const cell = json.sheets[s][a];
-    if (cell && typeof cell[0] === 'string' && cell[0].startsWith('=')) continue;
+    if (cell && typeof cell[0] === 'string' && cell[0].startsWith('=') && cell[0].length > 1) continue;
     const old = cell ? cell[0] : null;
     if (same(old, v)) continue;
     changed.push({ sheet: s, cell: a, from: old, to: v });
