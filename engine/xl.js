@@ -1,4 +1,4 @@
-// Minimal Excel formula evaluator: runs the workbook's own formulas (IF, AND, SUM, OFFSET, arithmetic, &, comparisons).
+// Minimal Excel formula evaluator: runs the workbook's own formulas (IF, AND, SUM, OFFSET, MATCH, arithmetic, &, comparisons).
 // ponytail: only the functions this workbook uses; an unknown function throws so it can never fail silently.
 
 const ERR = (e) => ({ err: e });
@@ -230,7 +230,16 @@ export class Book {
       case 'OFFSET': {
         const base = this.evalAst(A[0], sheet); const dr = toNum(ev(A[1])), dc = A[2] ? toNum(ev(A[2])) : 0;
         if (isErr(dr)) return dr; if (isErr(dc)) return dc;
-        return { ...base, r1: base.r1 + dr, r2: base.r2 + dr, c1: base.c1 + dc, c2: base.c2 + dc };
+        const h = A[3] ? toNum(ev(A[3])) : base.r2 - base.r1 + 1, w = A[4] ? toNum(ev(A[4])) : base.c2 - base.c1 + 1;
+        if (isErr(h)) return h; if (isErr(w)) return w;
+        const r1 = base.r1 + dr, c1 = base.c1 + dc;
+        return { ...base, r1, c1, r2: r1 + h - 1, c2: c1 + w - 1 };
+      }
+      case 'MATCH': { // exact match (match_type 0) is the only form the workbooks use
+        const want = ev(A[0]); if (isErr(want)) return want;
+        if (A[2] && toNum(ev(A[2])) !== 0) throw new Error('MATCH: only match_type 0');
+        const k = this.values(this.evalAst(A[1], sheet)).findIndex((v) => (typeof want === 'string' ? String(v ?? '').toLowerCase() === want.toLowerCase() : v === want));
+        return k < 0 ? ERR('#N/A') : k + 1;
       }
     }
     throw new Error('Unsupported function ' + n.f);

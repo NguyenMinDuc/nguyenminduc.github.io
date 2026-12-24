@@ -1,6 +1,6 @@
 // One formulation from the app's state, and the "what if" re-solves behind the Costs tab. Shared by the app and the tests.
 // Every figure here comes from solving again with the workbook's own formulas; nothing is estimated from the LP alone.
-import { SPECIES } from './species.js?v=20261224d';
+import { SPECIES } from './species.js?v=20261224e';
 
 const MIN_STEP = 0.01; // requirement change tried: 1%
 export const speciesOf = (st) => SPECIES[st.species ?? 'suinos'];

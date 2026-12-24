@@ -2,7 +2,7 @@
 // Only literal cells are replaced: the workbook's formulas always stay as the author wrote them.
 // Read path verified against Excel (see tests/test_sheet.mjs): gviz JSON with header and data rows fetched apart,
 // because gviz drops cells whose type differs from the column's majority; CSV export for the small mixed tab.
-import { colNum, colStr } from '../engine/xl.js?v=20261224d';
+import { colNum, colStr } from '../engine/xl.js?v=20261224e';
 
 export const SHEET_ID = '1Akdu47L_n8nq4_z7n4GW9hgTZZgR1aoHb6U4tRFpVbw';
 export const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;

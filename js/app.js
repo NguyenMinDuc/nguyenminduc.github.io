@@ -1,8 +1,8 @@
-import loadHighs from '../vendor/highs.mjs?v=20261224d';
-import { readSheet, mapToWorkbook, applyToBook } from './sheet.js?v=20261224d';
-import { tr, LANGS, LOCALE, fill } from './i18n.js?v=20261224d';
-import { SPECIES, okNum, okCalc } from './species.js?v=20261224d';
-import { run, stricter, enteringPrice, guessPrice, costOf } from './run.js?v=20261224d';
+import loadHighs from '../vendor/highs.mjs?v=20261224e';
+import { readSheet, mapToWorkbook, applyToBook } from './sheet.js?v=20261224e';
+import { tr, LANGS, LOCALE, fill } from './i18n.js?v=20261224e';
+import { SPECIES, okNum, okCalc } from './species.js?v=20261224e';
+import { run, stricter, enteringPrice, guessPrice, costOf } from './run.js?v=20261224e';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -78,6 +78,8 @@ function touch() { save(); if (!stale) { stale = true; markStale(); } }
 function validate() {
   const noPrice = state.ingredients.filter((x) => x.cost == null || Number.isNaN(x.cost));
   if (noPrice.length) return fill(t().noPrice, { x: noPrice.map((x) => ingName(x.index)).join(', ') });
+  const miss = state.skin ? SP.skinMissing(cell, state.ingredients) : [];
+  if (miss.length) return t().skinMissing[miss.length === 2 ? 'both' : miss[0]];
   return null;
 }
 function formulate() {
@@ -184,6 +186,9 @@ function renderAnimal() {
       <select id="set">${opts}</select>
       <p class="meta">${esc(daily ? L.basisDaily : L.basisDiet)} · ${esc(L.source)}: ${esc(SP.source(get, state.set))} · Excel <span class="code">Nutrientes!${state.set}</span></p></div>
     ${calc ? `<fieldset class="calc"><legend>${esc(L.calcInputs)}</legend><div class="grid">${fields}</div></fieldset>` : ''}
+    ${SP.skins ? `<div class="field wide"><label class="label" for="skin">${esc(L.skin)}</label>
+      <select id="skin"><option value="">${esc(L.skinOff)}</option>${SP.skins.map((k) => `<option value="${k}"${state.skin === k ? ' selected' : ''}>${esc(L.skinNames[k])}</option>`).join('')}</select>
+      <p class="meta">${esc(L.skinNote)}</p></div>` : ''}
     ${daily ? `<div class="field"><label class="label" for="maxIntake">${esc(L.maxIntake)}</label><div class="num"><input id="maxIntake" inputmode="decimal" value="${esc(plain(state.maxIntake))}" aria-describedby="maxIntake-r"><span class="unit">${esc(L.amountUnitDay)}</span></div><span class="range" id="maxIntake-r">${fmt(200, 0)}–${fmt(20000, 0)} · ${esc(fill(L.maxIntakeHint, { v: fmt(ref, 0) }))}</span></div>` : ''}
     <details class="settings"><summary>${esc(L.settings)}</summary>${settings}</details>`;
   checkFields();
@@ -276,6 +281,7 @@ function renderResult(r) {
       ${daily ? `<div><dt>${esc(L.intake)}</dt><dd class="fig">${fmt(J8, 0)} <small>${esc(L.intakeDay)}</small></dd></div>
       <div><dt>${esc(L.costDay)}</dt><dd class="fig">${fmt(s.cost, 2)}</dd></div>` :
       `<div><dt>${esc(L.costPerKg)}</dt><dd class="fig">${fmt(num(cell('Formular', 'I1')) / 100, 4)}</dd></div>`}
+      ${s.skin ? `<div><dt>${esc(L.skin)}</dt><dd>${esc(L.skinNames[s.skin.color])}<br>${esc(fill(L.skinSupp, { y: fmt(s.skin.yellow, 0), r: fmt(s.skin.red, 0), f: fmt(s.skin.feed, 1) }))}</dd></div>` : ''}
     </dl>` : '';
   let body = '';
   if (!optimal) body = diagnosis(r);
@@ -418,6 +424,7 @@ async function computeCosts(r) {
   const { p, s, st } = r, g = (sh, a) => num(p.book.get(sh, a)), jobs = [];
   for (const [fr, c] of constraintRows(p)) {
     if (SP.skipCost.includes(fr)) continue; // swine intake: its limits come from the requirement table's consumption row
+    if (st.skin && (fr === 100 || fr === 101)) continue; // pigment minimums come from the skin colour lookup, not the table
     const J = g('Formular', 'J' + fr), unit = trim(p.book.get('Formular', 'L' + fr)).replace(/^-$/, '');
     for (const side of ['min', 'max']) {
       const lim = g('Formular', (side === 'min' ? 'I' : 'K') + fr);
@@ -520,6 +527,7 @@ function bind() {
   document.addEventListener('change', (e) => {
     const el = e.target;
     if (el.id === 'set') { state.set = el.value; renderAnimal(); touch(); return; }
+    if (el.id === 'skin') { state.skin = el.value || null; touch(); return; }
     if (el.name === 'energy') { state.energy = el.value; touch(); return; }
     if (el.dataset.mineral) { state.minerals[+el.dataset.mineral] = +el.value; touch(); return; }
     if (el.dataset.calc && el.type === 'radio') { state.calc[state.set][el.dataset.calc] = +el.value; touch(); return; }
@@ -608,7 +616,7 @@ async function start() {
   }
   useSpecies(id);
   if (new URLSearchParams(location.search).get('a') !== id) history.replaceState(null, '', `?a=${id}${location.hash}`);
-  json = await (await fetch(SP.book + '?v=20261224d')).json();
+  json = await (await fetch(SP.book + '?v=20261224e')).json();
   book = new SP.Engine(json, null).book;
   LIB = SP.lib(cell);
   state = load();

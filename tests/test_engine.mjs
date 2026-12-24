@@ -2,7 +2,7 @@
 // 1. every formula vs the value Excel saved; 2. 24 Excel scenarios (inputs changed, Excel recalculated);
 // 3. the saved Solver case; 4. energy paste; 5. every requirement set solves, judged by the workbook's own formulas;
 // 6. an infeasible case is diagnosed; 7. the Costs tab's figures hold when formulating again.
-// Broilers (engine/frango.json): 8. every formula; 9. the saved Solver case; 10. all 57 sets; 11. the Costs tab.
+// Broilers (engine/frango.json): 8. every formula; 9. the saved Solver case; 10. all 57 sets; 11. the Costs tab; 12. skin colour.
 import { readFileSync } from 'fs';
 import { gunzipSync } from 'zlib';
 import loadHighs from '../vendor/highs.mjs';
@@ -156,5 +156,17 @@ const fbase = { species: 'frango', set: FR.DEFAULT_SET, calc: fcalc, ingredients
     if (!enters(i, Math.max(0, x.value - tol)) || enters(i, x.value + tol)) bad.push(`${fings[i].index}: ${x.value}`);
   });
   report('broilers: costs tab re-solves', bad.length === 0, `${rows} stricter requirements, ${prices} entering prices, ${nevers} never enter; ${bad.length} wrong ${bad.slice(0, 3).join('; ')}`);
+}
+{ // 12: CorPele's lookup (rows 3 and 4 of its table, by colour and pigment band) becomes the yellow and red minimums
+  const bad = []; let n = 0;
+  for (const skin of FR.skins) {
+    const st = { ...fbase, skin }, r = run(fjson, highs, st), g = (a) => Number(r.p.book.get('Formular', a));
+    const col = fjson.sheets.CorPele;
+    const k = Object.keys(col).find((a) => /^[A-Z]+6$/.test(a) && col[a][1] === skin + r.s.skin.band), c = k.replace('6', '');
+    n++;
+    if (r.s.status !== 'Optimal' || r.s.check.length || g('I100') !== col[c + '3'][1] || g('I101') !== col[c + '4'][1] || g('J100') < g('I100') - 1e-9 || g('J101') < g('I101') - 1e-9)
+      bad.push(`${skin}: ${r.s.status} I100 ${g('I100')} I101 ${g('I101')}`);
+  }
+  report('broilers: skin colour', !bad.length, `${n} colours, minimums from the CorPele table and met${bad.length ? '; ' + bad.join(', ') : ''}`);
 }
 process.exitCode = failed ? 1 : 0;

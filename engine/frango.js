@@ -1,8 +1,8 @@
 // PPFR Frango de corte: the broiler workbook's own formulas (via xl.js) + the Solver model saved in it, solved with HiGHS.
 // Amounts E8:E37 are % of the diet (Solver: Y38 = 100). Every Formular J row is a SUMPRODUCT of the amounts or a ratio
 // of two of them, and the limits (I, K) come from Nutrientes alone. The one nonlinearity is the phytase dose (see solve).
-import { parseAddr, colStr, colNum } from './xl.js?v=20261224d';
-import { PPFR } from './ppfr.js?v=20261224d';
+import { parseAddr, colStr, colNum } from './xl.js?v=20261224e';
+import { PPFR } from './ppfr.js?v=20261224e';
 
 const F = 'Formular', ROWS = Array.from({ length: 30 }, (_, i) => 8 + i);
 const CALC_SHEETS = { FM: '1-56 dias id. Fêmeas Des. Médio', FS: '1-56 dias id. Fêmeas Des. Super', MM: '1-56 dias id. Machos Des. Médio', MS: '1-56 dias id. Machos Des. Super' };
@@ -81,7 +81,26 @@ export class Frango extends PPFR {
   // The phytase dose t (FTU/kg, Formular J102) is the only nonlinear part: the Fitase sheet turns it into the phytase
   // products' matrix rows with diminishing returns. For a fixed t the model is linear and exact (the LP also holds
   // J102 = t), so the cost is minimised over t: a grid over the allowed range, then golden-section around the best.
+  // Skin colour (CorPele sheet): for the chosen colour (Q10) and the feed's own pigment (Formular J99, ppm), the sheet gives
+  // the yellow (Q14) and red (Q16) carotenoid supplementation, which become the minimums of Formular rows 100 and 101
+  // (Nutrientes C98, C99). J99 depends on the formula, so this repeats until the pigment band (Q12) the minimums came
+  // from is the band of the new formula.
   solve() {
+    if (!this.skin) return this.solveDose();
+    this.book.set('CorPele', 'Q10', this.skin);
+    let s = this.solveDose(), used = null;
+    for (let k = 0; k < 6 && s.status === 'Optimal'; k++) {
+      const band = this.book.get('CorPele', 'Q12');
+      if (band === used) break;
+      used = band;
+      this.book.set('Nutrientes', 'C98', this.num('CorPele', 'Q14'));
+      this.book.set('Nutrientes', 'C99', this.num('CorPele', 'Q16'));
+      s = this.solveDose();
+    }
+    if (s.status === 'Optimal') s.skin = { color: this.skin, band: used, feed: this.num(F, 'J99'), yellow: this.num(F, 'I100'), red: this.num(F, 'I101') };
+    return s;
+  }
+  solveDose() {
     const c102 = this.term('J102').c, at = (t) => {
       this.book.set(F, 'J102', t);
       const model = this.buildLP();

@@ -1,9 +1,9 @@
 // The two workbooks behind the site: PPFR Suínos (v2.0) and PPFR Frango de corte (v3.0, PNL Custo Mínimo).
 // Everything the app does differently per species lives here; the cells named are the workbooks' own.
-import { PPFR } from '../engine/ppfr.js?v=20261224d';
-import { Frango } from '../engine/frango.js?v=20261224d';
-import { colNum, colStr } from '../engine/xl.js?v=20261224d';
-import * as SW from './sets.js?v=20261224d';
+import { PPFR } from '../engine/ppfr.js?v=20261224e';
+import { Frango } from '../engine/frango.js?v=20261224e';
+import { colNum, colStr } from '../engine/xl.js?v=20261224e';
+import * as SW from './sets.js?v=20261224e';
 
 const trim = (v) => String(v ?? '').trim();
 const num = (v) => (typeof v === 'number' ? v : Number(v) || 0);
@@ -134,6 +134,7 @@ const frango = {
       minerals: FR_MINERALS.map((a) => get('Nutrientes', a)),
       phytase: get('Ingredientes', 'FQ325'),
       prob: FR_PROB.map((a) => get('Ingredientes', a)),
+      skin: null, // CorPele: off until chosen (the saved Q10 only feeds a lookup in Excel)
     };
   },
   configure(p, st) {
@@ -149,12 +150,17 @@ const frango = {
     p.set('Ingredientes', 'FQ325', st.phytase);
     st.prob.forEach((v, i) => p.set('Ingredientes', FR_PROB[i], v));
     p.useIngredients(st.ingredients);
+    p.skin = st.skin || null;
   },
+  skins: ['Low1', 'Low2', 'Medium1', 'Medium2', 'High1', 'High2'], // CorPele Q10 drop-down: A11:A16
+  // Carotenoid supplements on the list: yellow (Ingredientes CU) and red (CV) pigment, rows 44 + index.
+  skinMissing: (get, ings) => ['CU', 'CV'].filter((c) => !ings.some((x) => num(get('Ingredientes', c + (44 + x.index))) > 0)),
   phytaseRange: [1, 100000], probRange: [1, 99],
-  encode: (st) => ({ p: st.phytase, z: st.prob }),
+  encode: (st) => ({ p: st.phytase, z: st.prob, ...(st.skin ? { k: st.skin } : {}) }),
   decode(d) {
     if (!okNum(d.p, 1, 100000) || !Array.isArray(d.z) || d.z.length !== 3 || !d.z.every((v) => okNum(v, 1, 99))) return false;
-    return { phytase: d.p, prob: d.z };
+    if (d.k != null && !frango.skins.includes(d.k)) return false;
+    return { phytase: d.p, prob: d.z, skin: d.k ?? null };
   },
 };
 export const SPECIES = { suinos, frango };
