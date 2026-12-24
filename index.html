@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PPFR Suínos: formulação de ração de custo mínimo para suínos</title>
+<meta name="description" content="Formulação de ração de custo mínimo para suínos. Versão web do PPFR, do Prof. Manoel Garcia Neto (FMVA Araçatuba, Unesp), com as exigências de Rostagno et al., 2017.">
+<meta name="theme-color" content="#F5C518">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://victoruliann.github.io/ppfr-suinos/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PPFR Suínos">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:title" content="PPFR Suínos: ração de custo mínimo para suínos">
+<meta property="og:description" content="Formule rações de custo mínimo para suínos no navegador, grátis. Versão web do PPFR, do Prof. Manoel Garcia Neto (Unesp), com as exigências de Rostagno et al., 2017.">
+<meta property="og:url" content="https://victoruliann.github.io/ppfr-suinos/">
+<meta property="og:image" content="https://victoruliann.github.io/ppfr-suinos/img/compartilhar.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="PPFR Suínos: ração de custo mínimo para suínos">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "WebSite", "name": "PPFR Suínos", "alternateName": ["PPFR", "Programa Prático para Formulação de Ração"], "url": "https://victoruliann.github.io/ppfr-suinos/", "inLanguage": "pt-BR"}, {"@context": "https://schema.org", "@type": "WebApplication", "name": "PPFR Suínos", "url": "https://victoruliann.github.io/ppfr-suinos/", "applicationCategory": "EducationalApplication", "operatingSystem": "Web", "inLanguage": ["pt-BR", "en", "es"], "description": "Formulação de ração de custo mínimo para suínos, com as exigências de Rostagno et al., 2017. Versão web do PPFR, do Prof. Manoel Garcia Neto (FMVA Araçatuba, Unesp).", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "BRL"}, "creator": {"@type": "Person", "name": "Manoel Garcia Neto", "affiliation": {"@type": "CollegeOrUniversity", "name": "Universidade Estadual Paulista (Unesp), FMVA Araçatuba"}}}]</script>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="vendor/highs.mjs">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./" aria-label="PPFR Suínos">
+    <svg class="brand-tag" viewBox="0 0 30 36" aria-hidden="true"><path class="body" fill-rule="evenodd" d="M15 0A7 7 0 0 1 22 7V9H25A5 5 0 0 1 30 14V31A5 5 0 0 1 25 36H5A5 5 0 0 1 0 31V14A5 5 0 0 1 5 9H8V7A7 7 0 0 1 15 0ZM15 3.6A3.4 3.4 0 1 0 15 10.4A3.4 3.4 0 1 0 15 3.6Z"/><circle class="stud" cx="15" cy="7" r="2"/><path class="stamp" d="M7 20H23M7 26H18"/></svg>
+    <span class="brand-name">PPFR <b>Suínos</b></span>
+  </a>
+  <p class="tagline" data-t="tagline"></p>
+  <div class="bar-end">
+    <p class="status"><a id="sheet-link" target="_blank" rel="noopener"><span class="dot" aria-hidden="true"></span><span id="data-note"></span></a></p>
+    <div class="langs" id="langs" role="group" aria-label="Idioma · Language · Idioma"></div>
+    <a class="about" href="#sobre" data-t="about"></a>
+  </div>
+</header>
+
+<main class="work">
+  <form class="setup" id="setup" novalidate>
+    <section class="panel" aria-labelledby="h-animal">
+      <h2 id="h-animal" data-t="animal"></h2>
+      <div id="animal"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-ing">
+      <div class="panel-head"><h2 id="h-ing" data-t="ingredients"></h2><span class="count" id="ing-count"></span></div>
+      <div class="combo">
+        <label class="sr" for="add" data-t="add"></label>
+        <svg class="search" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+        <input id="add" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="add-list" autocomplete="off">
+        <ul id="add-list" role="listbox" hidden></ul>
+      </div>
+      <div class="ing-wrap">
+        <table class="ing">
+          <thead><tr><th scope="col" data-t="ingredient"></th><th scope="col"><span data-t="price"></span> <small data-t="perKg"></small></th><th scope="col"><span data-t="min"></span> <small>g</small></th><th scope="col"><span data-t="max"></span> <small>g</small></th><th scope="col"><span class="sr" data-t="remove"></span></th></tr></thead>
+          <tbody id="ing-body"></tbody>
+        </table>
+      </div>
+      <p class="note" data-t="unitsNote"></p>
+      <button type="button" class="link" id="reset" data-t="resetExample"></button>
+    </section>
+
+    <section class="panel saved" id="saved" aria-labelledby="h-saved" hidden>
+      <div class="panel-head"><h2 id="h-saved" data-t="savedTitle"></h2><span class="count" id="saved-count"></span></div>
+      <ul class="saved-list" id="saved-list"></ul>
+      <p class="note" data-t="savedOnly"></p>
+    </section>
+    <div class="go"><button class="formulate" id="formulate" type="submit" disabled><span></span></button></div>
+  </form>
+
+  <section class="results panel" aria-labelledby="h-result">
+    <h2 id="h-result" data-t="result"></h2>
+    <div id="result" aria-live="polite"></div>
+  </section>
+</main>
+
+<footer class="credits" id="sobre">
+  <h2 data-t="creditsTitle"></h2>
+  <p data-t="credits1"></p>
+  <p data-t="credits2"></p>
+  <p data-t="credits3"></p>
+  <p class="small"><span data-t="privacy"></span> <span class="sep" aria-hidden="true">·</span> <span data-t="webBy"></span></p>
+</footer>
+<p class="toast" id="toast" role="status" hidden></p>
+<noscript><p class="noscript">PPFR Suínos precisa de JavaScript para formular.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

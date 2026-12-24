@@ -1,0 +1,10 @@
+# PPFR Suínos
+
+> Free web app for least-cost swine feed formulation (Portuguese, English, Spanish). Web version of PPFR (Programa Prático para Formulação de Ração), by Prof. Manoel Garcia Neto (FMVA Araçatuba, Unesp), with the nutritional requirements of Rostagno et al., 2017 (Brazilian Tables).
+
+- The app runs the original Excel workbook's formulas in the browser and solves its Solver model with the HiGHS optimiser.
+- Users pick an animal category and phase (or a requirement calculator), list ingredients with prices and limits, and get the formula, mixing sheet, nutrient levels, charts and a cost analysis.
+- Ingredient and requirement data are read from the author's public Google Sheet.
+- Prices and formulas stay in the user's browser.
+
+App: https://victoruliann.github.io/ppfr-suinos/

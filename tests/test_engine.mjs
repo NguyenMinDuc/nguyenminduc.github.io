@@ -1,0 +1,107 @@
+// Engine checks against Excel. Run: node tests/test_engine.mjs
+// 1. every formula vs the value Excel saved; 2. 24 Excel scenarios (inputs changed, Excel recalculated);
+// 3. the saved Solver case; 4. energy paste; 5. every requirement set solves, judged by the workbook's own formulas;
+// 6. an infeasible case is diagnosed; 7. the Costs tab's figures hold when formulating again.
+import { readFileSync } from 'fs';
+import { gunzipSync } from 'zlib';
+import loadHighs from '../vendor/highs.mjs';
+import { Book, isErr, colNum, colStr } from '../engine/xl.js';
+import { PPFR } from '../engine/ppfr.js';
+import { run, stricter, enteringPrice, guessPrice, costOf } from '../js/run.js';
+import { CALCS } from '../js/sets.js';
+
+const read = (p) => readFileSync(new URL(p, import.meta.url));
+const fresh = () => JSON.parse(read('../engine/book.json'));
+const json = fresh();
+const same = (a, b) => {
+  if (isErr(a)) return typeof b === 'string' && b.startsWith('#');
+  if (typeof b === 'number' || typeof a === 'number') { const x = typeof a === 'boolean' ? +a : a ?? 0, y = b ?? 0; return typeof x === 'number' && Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(y)); }
+  if (typeof b === 'boolean') return a === b;
+  return String(a ?? '') === String(b ?? '');
+};
+let failed = 0;
+const report = (name, ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${msg}`); if (!ok) failed++; };
+
+{ // 1
+  const book = new Book(json); let n = 0, bad = 0;
+  for (const [s, cells] of Object.entries(json.sheets)) for (const [a, [f, cached]] of Object.entries(cells)) {
+    if (typeof f !== 'string' || !f.startsWith('=') || /NOW\(\)/.test(f)) continue;
+    n++; if (!same(book.get(s, a), cached)) bad++;
+  }
+  report('formulas', bad === 0, `${n} formulas, ${bad} mismatches`);
+}
+{ // 2
+  const book = new Book(json), scen = JSON.parse(read('./fixtures/scenarios.json')), excel = JSON.parse(gunzipSync(read('./fixtures/excel_results.json.gz')));
+  let n = 0, bad = 0;
+  scen.forEach((s, k) => {
+    book.reset(); for (const [sh, c, v] of s) book.set(sh, c, v);
+    for (const [sh, cells] of Object.entries(excel[k])) for (const [a, want] of Object.entries(cells)) {
+      if (sh === 'Especif. Ração' && a === 'H1') continue;
+      n++; if (!same(book.get(sh, a), want)) bad++;
+    }
+  });
+  report('excel scenarios', bad === 0, `${scen.length} scenarios, ${n} results, ${bad} mismatches`);
+}
+const highs = await loadHighs();
+{ // 3
+  const p = new PPFR(fresh(), highs), s = p.solve();
+  const xlE = Array.from({ length: 30 }, (_, i) => json.sheets.Formular['E' + (8 + i)][0]);
+  const d = Math.max(...s.E.map((e, i) => Math.abs(e - xlE[i])));
+  report('saved Solver case', s.status === 'Optimal' && s.check.length === 0 && d < 0.01,
+    `cost ${s.cost.toFixed(8)} vs Excel ${json.sheets.Formular.K1[1].toFixed(8)}, max amount diff ${d.toFixed(4)} g of 6000, violations ${s.check.length}`);
+}
+{ // 4
+  const p = new PPFR(fresh(), null); p.useEnergy('porcas'); let bad = 0;
+  for (let r = 49; r <= 348; r++) for (const c of ['H', 'BG', 'BH']) if (!same(p.book.get('Ingredientes', c + r), json.sheets.Ingredientes[c + r]?.[0] ?? null)) bad++;
+  report('energy paste (sows) = saved workbook', bad === 0, `900 cells, ${bad} mismatches`);
+}
+{ // 5
+  const rows = [];
+  for (let c = colNum('G'); c <= colNum('BS'); c++) for (const energy of ['suinos', 'porcas']) {
+    const col = colStr(c), p = new PPFR(fresh(), highs);
+    p.useRequirementColumn(col); p.useEnergy(energy);
+    const s = p.solve();
+    rows.push({ col, energy, status: s.status, it: s.history?.length, viol: s.check?.length ?? '-' });
+  }
+  const opt = rows.filter((r) => r.status === 'Optimal'), slow = opt.filter((r) => r.it >= 60), viol = opt.filter((r) => r.viol);
+  report('all 65 sets x 2 energies with the saved ingredients', slow.length === 0 && viol.length === 0,
+    `${opt.length} optimal, ${rows.length - opt.length} infeasible, max iterations ${Math.max(...opt.map((r) => r.it))}, optimal with violations ${viol.length}`);
+  const inf = rows.filter((r) => r.status !== 'Optimal').map((r) => r.col + '/' + r.energy);
+  if (inf.length) console.log('     infeasible with these ingredients:', inf.join(' '));
+}
+{ // 6
+  const p = new PPFR(fresh(), highs);
+  p.useIngredients([{ index: 56, cost: 0.5, min: 0, max: 10000 }, { index: 81, cost: 1.1, min: 0, max: 10000 }]); // corn + soybean meal only
+  const s = p.solve(), d = s.status !== 'Optimal' && p.diagnose(s.model);
+  report('infeasible case is diagnosed', !!d && d.rows?.length > 0, d ? `${d.rows?.length} constraints cannot be met (Formular rows ${d.rows?.slice(0, 8).join(', ')}…)` : s.status);
+}
+{ // 7: a stricter requirement never makes the minimised cost lower; each entering price is checked one search tolerance either side
+  const b = new PPFR(json, null).book, ings = [];
+  for (let r = 5; r <= 34; r++) { const index = b.get('Ingredientes', 'B' + r); if (index > 1) ings.push({ index, cost: b.get('Ingredientes', 'C' + r), min: b.get('Ingredientes', 'D' + r) ?? 0, max: b.get('Ingredientes', 'E' + r) ?? 10000 }); }
+  const calc = Object.fromEntries(Object.entries(CALCS).map(([col, c]) => [col, Object.fromEntries(c.fields.map((f) => [f.id, b.get(c.sheet, f.cell)]))]));
+  const near = (a, c) => Math.abs(a - c) <= 1e-6 * Math.max(1, Math.abs(c));
+  let rows = 0, prices = 0, nevers = 0; const bad = [];
+  for (const [set, full] of [['BA', true], ['L', true], ['AO', false]]) {
+    const st = { set, calc, energy: 'suinos', minerals: [1, 1, 1, 1, 1], maxIntake: 6000, batch: 1000, ingredients: ings };
+    const r = run(json, highs, st), c0 = costOf(r, st), g = (c, fr) => Number(r.p.book.get('Formular', c + fr)) || 0;
+    for (const [lc, fr, , rc] of r.p.pairs()) {
+      if (fr === 8) continue;
+      const side = lc === 'I' && rc === 'J' ? 'min' : lc === 'J' && rc === 'K' ? 'max' : null;
+      if (!side || !near(g('J', fr), g(side === 'min' ? 'I' : 'K', fr)) || !g(side === 'min' ? 'I' : 'K', fr)) continue;
+      const v = stricter(json, highs, st, fr, side); rows++;
+      if (v != null && v < c0 - 1e-7 * c0) bad.push(`${set} row ${fr} ${side}: ${v} < ${c0}`);
+    }
+    if (!full) continue;
+    const enters = (i, cost) => { const s = run(json, highs, { ...st, ingredients: ings.map((x, k) => (k === i ? { ...x, cost } : x)) }).s; return s.E[i] > 1e-6 * s.E.reduce((a, e) => a + e, 0); };
+    r.s.E.forEach((e, i) => {
+      if (i >= ings.length || e > 1e-9 || r.s.model.lo[i] > 0) return;
+      const gen = enteringPrice(json, highs, st, i, guessPrice(r.s, i)); let x; while (!(x = gen.next()).done);
+      if (x.value == null) { nevers++; if (enters(i, 0)) bad.push(`${set} ${ings[i].index}: enters at 0`); return; }
+      prices++;
+      const tol = Math.max(0.005, 0.005 * x.value); // the search's own precision
+      if (!enters(i, Math.max(0, x.value - tol)) || enters(i, x.value + tol)) bad.push(`${set} ${ings[i].index}: ${x.value}`);
+    });
+  }
+  report('costs tab re-solves', bad.length === 0, `${rows} stricter requirements, ${prices} entering prices, ${nevers} never enter; ${bad.length} wrong ${bad.slice(0, 3).join('; ')}`);
+}
+process.exitCode = failed ? 1 : 0;
