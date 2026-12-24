@@ -1,6 +1,6 @@
 import loadHighs from '../vendor/highs.mjs';
 import { PPFR } from '../engine/ppfr.js';
-import { readSheet, mapToWorkbook, applyToBook, SHEET_URL } from './sheet.js';
+import { readSheet, mapToWorkbook, applyToBook } from './sheet.js';
 import { T, LANGS, LOCALE, fill } from './i18n.js';
 import { GROUPS, CALCS, DEFAULT_SET, groupOf, familyOf, isDaily, setLabel } from './sets.js';
 import { run, stricter, enteringPrice, guessPrice, costOf } from './run.js';
@@ -11,7 +11,7 @@ const STORE = 'ppfr-suinos-v1', SAVED = 'ppfr-suinos-saved';
 const LIB = Array.from({ length: 300 }, (_, i) => i + 2); // dropdown index 2..301 = library rows 49..348
 const MINERALS = ['cu', 'fe', 'mn', 'se', 'zn']; // Nutrientes DG69..DG73
 
-let json, highs, book, state, last = null, stale = true, dataNote = 'dataLoading', sheetChanges = 0;
+let json, highs, book, state, last = null, stale = true;
 const t = () => T[state.lang];
 const loc = () => LOCALE[state.lang];
 
@@ -465,8 +465,6 @@ function renderChrome() {
   document.documentElement.lang = loc();
   document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = fill(L[el.dataset.t], { x: '', n: '' }).trim(); });
   $('#langs').innerHTML = Object.entries(LANGS).map(([k, name]) => `<button lang="${LOCALE[k]}" aria-pressed="${k === state.lang}" data-lang="${k}" title="${name}">${k.toUpperCase()}</button>`).join('');
-  $('#data-note').textContent = dataNote === 'dataChanged' ? fill(L.dataChanged, { n: sheetChanges }) : L[dataNote];
-  $('#sheet-link').href = SHEET_URL;
   setBusy(!highs);
 }
 function setBusy(loading, working) {
@@ -592,8 +590,8 @@ async function start() {
     if (highs) $('#setup').requestSubmit();
   });
   const sheet = Promise.race([readSheet(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))])
-    .then((d) => { const ch = applyToBook(json, mapToWorkbook(d)); sheetChanges = ch.length; dataNote = ch.length ? 'dataChanged' : 'dataLive'; if (ch.length) console.info('Sheet values that differ from the Excel copy:', ch); })
-    .catch((err) => { console.warn('Google Sheet not read, using the embedded Excel copy:', err); dataNote = 'dataEmbedded'; });
+    .then((d) => { const ch = applyToBook(json, mapToWorkbook(d)); if (ch.length) console.info('Sheet values that differ from the Excel copy:', ch); })
+    .catch((err) => { console.warn('Google Sheet not read, using the embedded Excel copy:', err); });
   const solver = loadHighs().then((h) => { highs = h; });
   await Promise.allSettled([sheet, solver]);
   book = new PPFR(json, null).book; // names and defaults now come from the sheet

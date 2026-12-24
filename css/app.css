@@ -39,10 +39,6 @@ a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; 
 .brand-name b { font-weight: 900; }
 .tagline { margin: 0; font-size: 14px; color: #3A3418; min-width: 0; }
 .bar-end { margin-left: auto; display: flex; align-items: center; gap: 18px; }
-.status { margin: 0; font-size: 13px; color: #3A3418; max-width: 34ch; }
-.status a { display: inline-flex; gap: 7px; align-items: baseline; text-decoration: none; }
-.status a:hover span:last-child { text-decoration: underline; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); flex: none; transform: translateY(-1px); }
 .langs { display: flex; border: 1.5px solid var(--ink); border-radius: var(--r); overflow: hidden; }
 .langs button { font: 700 12.5px/1 var(--font); letter-spacing: .04em; padding: 7px 9px; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
 .langs button + button { border-left: 1.5px solid var(--ink); }
@@ -288,7 +284,6 @@ table.data { font-size: 14px; }
   .work { grid-template-columns: minmax(0, 1fr); }
   .bar { flex-wrap: wrap; gap: 10px 16px; padding-top: 10px; padding-bottom: 10px; position: static; }
   .bar-end { margin-left: 0; width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-  .status { order: 3; width: 100%; max-width: none; }
   .go { position: sticky; bottom: 0; margin: 0 -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: rgba(238,240,236,.94); border-top: 1px solid var(--rule); }
   .data thead th { top: 0; }
   .tag { width: min(320px, 82vw); }
