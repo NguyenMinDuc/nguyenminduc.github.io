@@ -1,9 +1,9 @@
-import loadHighs from '../vendor/highs.mjs';
-import { PPFR } from '../engine/ppfr.js';
-import { readSheet, mapToWorkbook, applyToBook } from './sheet.js';
-import { T, LANGS, LOCALE, fill } from './i18n.js';
-import { GROUPS, CALCS, DEFAULT_SET, groupOf, familyOf, isDaily, setLabel } from './sets.js';
-import { run, stricter, enteringPrice, guessPrice, costOf } from './run.js';
+import loadHighs from '../vendor/highs.mjs?v=20261224b';
+import { PPFR } from '../engine/ppfr.js?v=20261224b';
+import { readSheet, mapToWorkbook, applyToBook } from './sheet.js?v=20261224b';
+import { T, LANGS, LOCALE, fill } from './i18n.js?v=20261224b';
+import { GROUPS, CALCS, DEFAULT_SET, groupOf, familyOf, isDaily, setLabel } from './sets.js?v=20261224b';
+import { run, stricter, enteringPrice, guessPrice, costOf } from './run.js?v=20261224b';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -574,7 +574,7 @@ function openSaved(id) {
 
 // ---------- start ----------
 async function start() {
-  json = await (await fetch('engine/book.json')).json();
+  json = await (await fetch('engine/book.json?v=20261224b')).json();
   book = new PPFR(json, null).book;
   state = load();
   const shared = fromHash();
