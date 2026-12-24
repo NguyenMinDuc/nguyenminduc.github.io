@@ -1,6 +1,6 @@
 // The 65 requirement buttons of the workbook's Nutrientes sheet (Macro1..Macro65 copy column G..BS into column C).
 // Weights, ages and litter data are read from the column headers (Nutrientes rows 2..4); only the grouping is written here.
-import { colNum, colStr } from '../engine/xl.js?v=20261224e';
+import { colNum, colStr } from '../engine/xl.js?v=20261224f';
 
 const span = (a, b) => Array.from({ length: colNum(b) - colNum(a) + 1 }, (_, i) => colStr(colNum(a) + i));
 const GROW = ['ini', 'cre1', 'cre2', 'ter1', 'ter2'];

@@ -1,9 +1,11 @@
 // The two workbooks behind the site: PPFR Suínos (v2.0) and PPFR Frango de corte (v3.0, PNL Custo Mínimo).
 // Everything the app does differently per species lives here; the cells named are the workbooks' own.
-import { PPFR } from '../engine/ppfr.js?v=20261224e';
-import { Frango } from '../engine/frango.js?v=20261224e';
-import { colNum, colStr } from '../engine/xl.js?v=20261224e';
-import * as SW from './sets.js?v=20261224e';
+import { PPFR } from '../engine/ppfr.js?v=20261224f';
+import { Frango } from '../engine/frango.js?v=20261224f';
+import { colNum, colStr } from '../engine/xl.js?v=20261224f';
+import * as SW from './sets.js?v=20261224f';
+import * as SHEET_SW from './sheet.js?v=20261224f';
+import * as SHEET_FR from './sheet-frango.js?v=20261224f';
 
 const trim = (v) => String(v ?? '').trim();
 const num = (v) => (typeof v === 'number' ? v : Number(v) || 0);
@@ -14,7 +16,7 @@ const okCalc = (calc, c) => calc.fields.every((f) => (f.options ? f.options.some
 // ---------- swine ----------
 const SW_MINERALS = ['DG69', 'DG70', 'DG71', 'DG72', 'DG73']; // Nutrientes: Cu, Fe, Mn, Se, Zn (1 inorganic, 2 organic)
 const suinos = {
-  id: 'suinos', Engine: PPFR, book: 'engine/book.json', sheet: true,
+  id: 'suinos', Engine: PPFR, book: 'engine/book.json', sheet: SHEET_SW,
   store: 'ppfr-suinos-v1', saved: 'ppfr-suinos-saved',
   GROUPS: SW.GROUPS, CALCS: SW.CALCS, DEFAULT_SET: SW.DEFAULT_SET,
   groupOf: SW.groupOf, familyOf: SW.familyOf, isDaily: SW.isDaily, setLabel: SW.setLabel,
@@ -88,7 +90,7 @@ const FR_CALCS = {
 const frGroupOf = (col) => FR_GROUPS.find((g) => g.cols.includes(col));
 const nums = (s) => trim(s).match(/\d+(?:[.,]\d+)*/g) || [];
 const frango = {
-  id: 'frango', Engine: Frango, book: 'engine/frango.json', sheet: false,
+  id: 'frango', Engine: Frango, book: 'engine/frango.json', sheet: SHEET_FR,
   store: 'ppfr-frango-v1', saved: 'ppfr-frango-saved',
   GROUPS: FR_GROUPS, CALCS: FR_CALCS, DEFAULT_SET: 'L', // the column the saved workbook was formulated with
   groupOf: frGroupOf, familyOf: (col) => frGroupOf(col).fam ?? FR_CALC_FAM[col], isDaily: () => false,

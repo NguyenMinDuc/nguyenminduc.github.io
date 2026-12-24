@@ -2,15 +2,15 @@
 // Only literal cells are replaced: the workbook's formulas always stay as the author wrote them.
 // Read path verified against Excel (see tests/test_sheet.mjs): gviz JSON with header and data rows fetched apart,
 // because gviz drops cells whose type differs from the column's majority; CSV export for the small mixed tab.
-import { colNum, colStr } from '../engine/xl.js?v=20261224e';
+import { colNum, colStr } from '../engine/xl.js?v=20261224f';
 
 export const SHEET_ID = '1Akdu47L_n8nq4_z7n4GW9hgTZZgR1aoHb6U4tRFpVbw';
 export const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;
 const base = `https://docs.google.com/spreadsheets/d/${SHEET_ID}`;
 const MICRO_GID = 1639620387;
 
-async function gviz(sheet, range, row0, fetchFn) {
-  const url = `${base}/gviz/tq?tqx=out:json&headers=0&sheet=${encodeURIComponent(sheet)}&range=${range}`;
+export async function gviz(sheet, range, row0, fetchFn, from = base) {
+  const url = `${from}/gviz/tq?tqx=out:json&headers=0&sheet=${encodeURIComponent(sheet)}&range=${range}`;
   const res = await fetchFn(url);
   if (!res.ok) throw new Error(`${sheet} ${range}: HTTP ${res.status}`);
   const s = await res.text();
@@ -36,8 +36,8 @@ function parseCSV(text) { // RFC 4180: quoted fields may hold commas, quotes (""
 }
 const ptNumber = (s) => (/^-?\d+(,\d+)?(E[-+]?\d+)?$/.test(s) ? Number(s.replace(',', '.')) : s); // the sheet's locale is pt_BR
 
-async function csv(gid, fetchFn) {
-  const res = await fetchFn(`${base}/export?format=csv&gid=${gid}`);
+export async function csv(gid, fetchFn, from = base) {
+  const res = await fetchFn(`${from}/export?format=csv&gid=${gid}`);
   if (!res.ok) throw new Error(`gid ${gid}: HTTP ${res.status}`);
   const out = {};
   parseCSV(await res.text()).forEach((r, i) => r.forEach((v, k) => { if (v !== '') out[colStr(k + 1) + (i + 1)] = ptNumber(v); }));

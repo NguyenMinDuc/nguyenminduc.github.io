@@ -1,8 +1,8 @@
-import loadHighs from '../vendor/highs.mjs?v=20261224e';
-import { readSheet, mapToWorkbook, applyToBook } from './sheet.js?v=20261224e';
-import { tr, LANGS, LOCALE, fill } from './i18n.js?v=20261224e';
-import { SPECIES, okNum, okCalc } from './species.js?v=20261224e';
-import { run, stricter, enteringPrice, guessPrice, costOf } from './run.js?v=20261224e';
+import loadHighs from '../vendor/highs.mjs?v=20261224f';
+import { applyToBook } from './sheet.js?v=20261224f';
+import { tr, LANGS, LOCALE, fill } from './i18n.js?v=20261224f';
+import { SPECIES, okNum, okCalc } from './species.js?v=20261224f';
+import { run, stricter, enteringPrice, guessPrice, costOf } from './run.js?v=20261224f';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -616,7 +616,7 @@ async function start() {
   }
   useSpecies(id);
   if (new URLSearchParams(location.search).get('a') !== id) history.replaceState(null, '', `?a=${id}${location.hash}`);
-  json = await (await fetch(SP.book + '?v=20261224e')).json();
+  json = await (await fetch(SP.book + '?v=20261224f')).json();
   book = new SP.Engine(json, null).book;
   LIB = SP.lib(cell);
   state = load();
@@ -634,9 +634,9 @@ async function start() {
     Object.assign(state, st); save(); renderAnimal(); renderIngredients(); touch();
     if (highs) $('#setup').requestSubmit();
   });
-  // Swine: the author's Google Sheet, read silently over the embedded Excel copy. Broilers: the Excel copy (sheet to come).
-  const sheet = !SP.sheet ? Promise.resolve() : Promise.race([readSheet(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))])
-    .then((d) => { const ch = applyToBook(json, mapToWorkbook(d)); if (ch.length) console.info('Sheet values that differ from the Excel copy:', ch); })
+  // The species' Google Sheet (the author's data), read silently over the embedded Excel copy.
+  const sheet = Promise.race([SP.sheet.readSheet(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))])
+    .then((d) => { const ch = applyToBook(json, SP.sheet.mapToWorkbook(d)); if (ch.length) console.info('Sheet values that differ from the Excel copy:', ch); })
     .catch((err) => { console.warn('Google Sheet not read, using the embedded Excel copy:', err); });
   const solver = loadHighs().then((h) => { highs = h; });
   await Promise.allSettled([sheet, solver]);

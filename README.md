@@ -7,8 +7,8 @@ Versão web do PPFR (Programa Prático para Formulação de Ração), do Prof. M
 - `js/species.js` reúne o que muda entre as duas planilhas (tabelas, calculadoras, células, nomes).
 - `js/run.js` faz uma formulação a partir das escolhas do app e as contas da aba Custos (cada número é uma nova formulação).
 - Salvar fórmula e copiar link não enviam nada a servidor: as fórmulas ficam no navegador e o link leva os dados no próprio endereço (depois do `#`).
-- Os dados são lidos ao vivo da planilha Google do autor (`js/sheet.js`). Se ela não abrir, o app usa a cópia embutida do Excel.
-- Testes contra o Excel: `node tests/test_engine.mjs` e `node tests/test_sheet.mjs`.
+- Os dados são lidos ao vivo das planilhas Google do autor (suínos em `js/sheet.js`, frango em `js/sheet-frango.js`). Se elas não abrirem, o app usa a cópia embutida do Excel. Só as células com números são lidas; as fórmulas são sempre as do Excel. `tests/test_sheet.mjs` e `tests/test_sheet_frango.mjs` conferem que cada valor da planilha é igual ao do Excel.
+- Testes contra o Excel: `node tests/test_engine.mjs`, `node tests/test_sheet.mjs` e `node tests/test_sheet_frango.mjs`.
 - Fonte Archivo (Omnibus-Type), licença SIL Open Font License.
 
 Versão web: Victor Ulian.
